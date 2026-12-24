@@ -15,7 +15,7 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 | `libbtc_wallet` | **Experimental, not for real funds.** Balances don't work, keys are stored unencrypted | none |
 | `bitcointool` and other tools | Examples | |
 
-The experimental parts are off by default. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
+The experimental parts are off by default, and each of them has its own directory, `net/` and `wallet/`. Everything else is the core. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
 
 Features
 --------

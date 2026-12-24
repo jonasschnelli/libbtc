@@ -211,6 +211,28 @@ jobs:
           python3 ../tooltests.py
           python3 ../net/test/tooltests_net.py
 
+  # The core must not need anything from the other parts, see doc/architecture.md
+  core:
+    name: Core without the other parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Delete the other parts
+        run: rm -r net wallet apps
+
+      - name: Build
+        run: |
+          cmake -S . -B build -DWITH_FUZZ=ON -DWITH_BENCH=ON
+          cmake --build build -j 4
+
+      - name: Tests
+        run: |
+          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 9
+          ctest --test-dir build -V -j 2 --timeout 600
+
   # An application can use any of these standards. The library itself is C99.
   headers:
     name: Public headers

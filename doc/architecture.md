@@ -30,9 +30,27 @@ libbtc is three libraries and a few example tools. This document explains where 
 
 Three rules keep the parts independent:
 
-1. **The core knows nothing about the other two.** Nothing in `src/` that belongs to `btc` includes a header of `btc_net` or `btc_wallet`, or has `#ifdef WITH_NET`. The core contains exactly the same code, whether the other two are built or not.
+1. **The core knows nothing about the other two.** Nothing in `src/` includes a header of `btc_net` or `btc_wallet`, or has `#ifdef WITH_NET`. The core contains exactly the same code, whether the other two are built or not. It can even be built and tested if the directories `net/` and `wallet/` are deleted, and CI does that.
 2. **`btc_net` and `btc_wallet` don't know each other.** An application connects them: the network client calls a callback for every transaction, and the wallet offers a function that fits.
 3. **The example tools use only the public API.** Code that is shared by the tools and the tests, but isn't useful in a library, is in `tools/commontools.c`. It is compiled into the programs.
+
+### Directories
+
+The core is the product, so it is at the top. Each of the other parts has a directory with everything that belongs to it:
+
+```
+include/btc/ src/ tools/ test/ fuzz/ bench/      the core and bitcointool
+net/     include/btc/ src/ tools/ test/ fuzz/    btc_net, bitcoin-send-tx and bitcoin-spv
+wallet/  include/btc/ src/ test/                 btc_wallet
+apps/                                            programs that connect the parts, none yet
+contrib/ depends/ doc/                           for all parts
+```
+
+For an application, all headers are in `<btc/...>`, no matter which part they belong to. `test/` and `fuzz/` also have a few files that the tests of all parts share.
+
+**What may be added to the core:** code without input and output, without stored state, and without other libraries. What a program doesn't use isn't linked into it, so more functions don't make small programs larger. Sockets, files and databases don't belong there.
+
+**Where a program belongs:** in the directory of the highest part that it needs. `bitcointool` only needs the core. `bitcoin-spv` needs the core and `btc_net`, so it is in `net/tools/`. A program that connects `btc_net` and `btc_wallet` is an app.
 
 ### Why the experimental parts are off by default
 
@@ -42,6 +60,10 @@ A default setting is a recommendation. [SECURITY_REVIEW.md](../SECURITY_REVIEW.m
 * **The wallet isn't safe.** It frees a transaction twice when it is added (H-1), and it stores all private keys unencrypted (H-3).
 
 Whoever wants to sign a transaction shouldn't get this code without asking for it. It also adds the only external dependency.
+
+### Why one repository
+
+The parts could also have their own repositories. But the API of the core still changes, and such a change often needs one in the other parts too. In one repository, that is one commit with one run of the tests. Separate repositories start to make sense when the API of the core has been stable for some releases, and a part has its own maintainer or its own releases.
 
 ### Why separate libraries, and not one library with options
 
