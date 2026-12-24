@@ -15,6 +15,7 @@ LIBBTC_ADD_LIBRARY(btc_net
     REQUIRES "libbtc"
     LIBS_PRIVATE "${LIBEVENT_PC_LIBS}"
     HEADERS
+        include/btc/blockscan.h
         include/btc/checkpoints.h
         include/btc/headersdb.h
         include/btc/headersdb_file.h
@@ -24,6 +25,7 @@ LIBBTC_ADD_LIBRARY(btc_net
         include/btc/protocol.h
         include/btc/validation.h
     SOURCES
+        src/blockscan.c
         src/checkpoints.c
         src/headersdb_file.c
         src/net.c
@@ -50,6 +52,7 @@ ENDIF()
 IF(USE_TESTS)
     LIBBTC_ADD_UNIT_TESTS(tests_net btc_net
         ${PROJECT_SOURCE_DIR}/test/alloc_count.c
+        test/blockscan_tests.c
         test/headersdb_tests.c
         test/net_tests.c
         test/netblock_tests.c

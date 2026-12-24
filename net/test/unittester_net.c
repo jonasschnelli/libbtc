@@ -40,6 +40,12 @@ extern void test_protocol_address(void);
 extern void test_protocol_msghdr(void);
 extern void test_protocol_version_relay(void);
 extern void test_sec_protocol(void);
+extern void test_scan_order(void);
+extern void test_scan_requests(void);
+extern void test_scan_bad_nodes(void);
+extern void test_scan_not_found(void);
+extern void test_scan_stop(void);
+extern void test_scan_timeout(void);
 extern void test_netspv(void);
 extern void test_spv_sync(void);
 extern void test_spv_headers_only(void);
@@ -120,6 +126,12 @@ int main(void)
     u_run_test(test_fetch_timeout);
     u_run_test(test_fetch_connection);
     u_run_test(test_fetch_checkpoints);
+    u_run_test(test_scan_order);
+    u_run_test(test_scan_requests);
+    u_run_test(test_scan_bad_nodes);
+    u_run_test(test_scan_not_found);
+    u_run_test(test_scan_stop);
+    u_run_test(test_scan_timeout);
 
     u_run_test(test_headersdb_connect);
     u_run_test(test_headersdb_fork);

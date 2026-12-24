@@ -229,6 +229,31 @@ btc_block_fetcher_free(fetcher);
 * On mainnet, a height up to the last checkpoint is enough (`btc_find_checkpoints` and `btc_block_fetcher_set_height`). At most 20,160 headers, from one checkpoint to the next, prove which block it is.
 * `btc_block_fetcher_run` returns after the download. An application that has its own event loop can't use it yet.
 
+## Downloading many blocks
+
+`blockscan.h` of `btc_net` downloads a list of blocks from four nodes at the same time, for example to search them for the transactions of a wallet. The list comes from the headers:
+
+```c
+btc_spv_client* client = btc_spv_client_new(&btc_chainparams_main, false, false);
+client->headers_only = true;            /* and stop it in the callback sync_completed */
+client->oldest_item_of_interest = time; /* start at the last checkpoint before */
+btc_spv_client_load(client, "headers.db");
+btc_spv_client_discover_peers(client, NULL);
+btc_spv_client_runloop(client);
+size_t count;
+btc_chain_entry* blocks = client->headers_db->get_chain(client->headers_db_ctx, height, &count);
+
+btc_block_scanner* scanner = btc_block_scanner_new(&btc_chainparams_main, false);
+btc_node_group_add_peers_by_ip_or_seed(btc_block_scanner_get_nodegroup(scanner), NULL);
+btc_block_scanner_set_blocks(scanner, blocks, count, on_block, NULL); /* on_block(ctx, position, block) */
+enum btc_scan_result result = btc_block_scanner_run(scanner);
+```
+
+* `on_block` is called once per block, in the order of the list. The block was compared with its hash before, including the witnesses.
+* A node that is too slow, sends something wrong or doesn't have a block is replaced. If all of them fail, `btc_block_scanner_run` returns an error, and the application can continue later with the next height.
+* At most 16 blocks are in memory at the same time.
+* The SPV client can download blocks itself, too. It uses one node at a time and doesn't remember which blocks the application already knows, so it is made for programs that wait for new blocks.
+
 ## Taproot
 
 libbtc can create Taproot addresses and spend from them, with the key or with a script. The application writes the scripts itself. libbtc doesn't execute them, so it can't tell whether a signature is enough to spend an output.

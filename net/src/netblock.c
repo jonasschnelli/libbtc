@@ -165,32 +165,9 @@ bool btc_block_get_height(const btc_block* block, uint32_t* height_out)
 /* REQUESTS */
 /* =================================== */
 
-static bool is_ready(const btc_node* node)
-{
-    return (node->state & NODE_CONNECTED) != 0 && (node->state & (NODE_ERRORED | NODE_MISBEHAVED)) == 0 && node->version_handshake;
-}
-
 static bool is_finished(const btc_block_fetcher* fetcher)
 {
     return fetcher->block || fetcher->not_found >= MAX_NOT_FOUND;
-}
-
-static void send_message(btc_node* node, const char* command, const void* payload, size_t len)
-{
-    cstring* msg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, command, payload, (uint32_t)len);
-    btc_node_send(node, msg);
-    cstr_free(msg, true);
-}
-
-static void request_block(btc_node* node, const uint256 hash)
-{
-    btc_p2p_inv_msg item;
-    cstring* payload = cstr_new_sz(64);
-    btc_p2p_msg_inv_init(&item, MSG_WITNESS_BLOCK, hash);
-    ser_varlen(payload, 1);
-    btc_p2p_msg_inv_ser(&item, payload);
-    send_message(node, BTC_MSG_GETDATA, payload->str, payload->len);
-    cstr_free(payload, true);
 }
 
 static void request_headers(btc_node* node, const uint256 last_hash)
@@ -199,23 +176,22 @@ static void request_headers(btc_node* node, const uint256 last_hash)
     cstring* payload = cstr_new_sz(128);
     vector_add(locator, (void*)last_hash);
     btc_p2p_msg_getheaders(locator, NULL, payload);
-    send_message(node, BTC_MSG_GETHEADERS, payload->str, payload->len);
+    node_send_message(node, BTC_MSG_GETHEADERS, payload->str, payload->len);
     cstr_free(payload, true);
     vector_free(locator, true);
 }
 
-/* Ask for the block, or for more headers if its hash is unknown. A node doesn't tell us if it has no such block.
-   But it answers in the right order, so after the "pong" to this "ping" there won't be anything else */
+/* ask for the block, or for more headers if its hash is unknown */
 static void send_request(btc_block_fetcher* fetcher, btc_node* node)
 {
     fetcher->node = node;
     fetcher->request_time = time(NULL);
-    if (fetcher->start)
+    if (fetcher->start) {
         request_headers(node, fetcher->last_hash);
-    else
-        request_block(node, fetcher->hash);
-    random_nonce(fetcher->ping_nonce, sizeof(fetcher->ping_nonce));
-    send_message(node, BTC_MSG_PING, fetcher->ping_nonce, sizeof(fetcher->ping_nonce));
+        node_send_ping_after_request(node, fetcher->ping_nonce);
+    } else {
+        node_request_block(node, fetcher->hash, fetcher->ping_nonce);
+    }
 }
 
 /* start again at the first checkpoint, the headers of the node before can be wrong */
@@ -234,7 +210,7 @@ static void ask_next_node(btc_block_fetcher* fetcher)
     restart_headers(fetcher);
     for (size_t i = 0; i < fetcher->nodegroup->nodes->len; i++) {
         btc_node* node = vector_idx(fetcher->nodegroup->nodes, i);
-        if (is_ready(node)) {
+        if (node_is_ready(node)) {
             send_request(fetcher, node);
             return;
         }
@@ -349,7 +325,7 @@ static void on_handshake_done(btc_node* node)
 static void on_state_changed(btc_node* node)
 {
     btc_block_fetcher* fetcher = node->nodegroup->ctx;
-    if (fetcher->node == node && !is_ready(node))
+    if (fetcher->node == node && !node_is_ready(node))
         fetcher->node = NULL;
     ask_next_node(fetcher);
 }
