@@ -798,7 +798,6 @@ void test_headersdb_file_write_error(void)
     }
     unlink(test_path);
 #endif
-    u_assert_int_eq(btc_file_commit(NULL), false);
 }
 
 void test_headersdb_locator(void)

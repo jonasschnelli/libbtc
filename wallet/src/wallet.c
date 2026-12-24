@@ -24,11 +24,14 @@
 
  */
 
+/* wallet_utils.h needs POSIX functions, Linux hides them in strict C99. Has to be
+   the first line of code. */
+#define _DEFAULT_SOURCE 1
+
 #include <btc/wallet.h>
 #include <btc/base58.h>
 #include <btc/blockchain.h>
 #include <btc/serialize.h>
-#include <btc/utils.h>
 
 #include <assert.h>
 #include <stddef.h>
@@ -44,6 +47,7 @@
 #include <search.h>
 
 #include "crypto_common.h"
+#include "wallet_utils.h"
 
 #define COINBASE_MATURITY 100
 
@@ -242,8 +246,8 @@ void btc_wallet_free(btc_wallet* wallet)
     if (wallet->masterkey)
         btc_free(wallet->masterkey);
 
-    btc_btree_tdestroy(wallet->wtxes_rbtree, btc_free);
-    btc_btree_tdestroy(wallet->hdkeys_rbtree, btc_free);
+    tree_destroy(wallet->wtxes_rbtree, btc_free);
+    tree_destroy(wallet->hdkeys_rbtree, btc_free);
 
     btc_free(wallet);
 }
@@ -276,7 +280,7 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool
         if (fwrite(wallet->chain->genesisblockhash, sizeof(uint256), 1, wallet->dbfile) != 1)
             return false;
 
-        btc_file_commit(wallet->dbfile);
+        file_commit(wallet->dbfile);
     } else {
         // check file-header-magic, version and genesis
         uint8_t buf[sizeof(file_hdr_magic) + sizeof(current_version) + sizeof(uint256)];
@@ -307,7 +311,7 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool
                 uint32_t len;
                 char strbuf[196];
                 memset(strbuf, 0, 196);
-                if (!deser_varlen_from_file(&len, wallet->dbfile))
+                if (!read_varlen(&len, wallet->dbfile))
                     return false;
                 if (len > sizeof(strbuf)) {
                     return false;
@@ -330,7 +334,7 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool
 
                 // read the varint for the stringlength
                 char strbuf[1024];
-                if (!deser_varlen_from_file(&len, wallet->dbfile)) {
+                if (!read_varlen(&len, wallet->dbfile)) {
                     btc_wallet_hdnode_free(whdnode);
                     return false;
                 }
@@ -358,7 +362,7 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool
 
 bool btc_wallet_flush(btc_wallet* wallet)
 {
-    btc_file_commit(wallet->dbfile);
+    file_commit(wallet->dbfile);
     return true;
 }
 
@@ -388,7 +392,7 @@ void btc_wallet_set_master_key_copy(btc_wallet* wallet, btc_hdnode* masterkey)
     }
     cstr_free(record, true);
 
-    btc_file_commit(wallet->dbfile);
+    file_commit(wallet->dbfile);
 }
 
 btc_wallet_hdnode* btc_wallet_next_key(btc_wallet* wallet)
@@ -417,7 +421,7 @@ btc_wallet_hdnode* btc_wallet_next_key(btc_wallet* wallet)
     }
     cstr_free(record, true);
 
-    btc_file_commit(wallet->dbfile);
+    file_commit(wallet->dbfile);
 
     // increase the in-memory counter (cache)
     wallet->next_childindex++;

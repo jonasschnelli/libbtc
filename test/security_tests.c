@@ -23,13 +23,9 @@
 #include <btc/vector.h>
 
 #include <limits.h>
-#ifndef _MSC_VER
-#include <search.h>
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 #include "../tools/commontools.h"
 #include "utest.h"
@@ -435,23 +431,6 @@ void test_sec_serialize(void)
         cstr_free(s, true);
     }
 
-    /* the buffer has to be large enough for the raw data */
-    static const char* path = "varlen_test.db"; /* WebAssembly (WASI) has no tmpfile */
-    FILE* f = fopen(path, "w+b");
-    u_assert_int_eq(f != NULL, true);
-    fwrite("\xfe\x00\x00\x01\x00", 5, 1, f);
-    rewind(f);
-    uint8_t raw[BTC_VARLEN_MAX_SIZE];
-    size_t rawlen = 4;
-    uint32_t v = 0;
-    u_assert_int_eq(deser_varlen_file(&v, f, raw, &rawlen), false);
-    rewind(f);
-    rawlen = sizeof(raw);
-    u_assert_int_eq(deser_varlen_file(&v, f, raw, &rawlen), true);
-    u_assert_int_eq(v == 0x10000 && rawlen == 5, true);
-    fclose(f);
-    remove(path);
-
     char str[4];
     struct const_buffer buf = {"\x05hello", 6};
     u_assert_int_eq(deser_str(str, &buf, 0), false);
@@ -673,36 +652,4 @@ void test_sec_script(void)
     u_assert_int_eq(btc_script_classify(multisig, NULL), BTC_TX_MULTISIG);
     cstr_free(multisig, true);
     vector_free(pubkeys, true);
-}
-
-#ifndef _MSC_VER
-static int tree_freed;
-static int tree_compare(const void* a, const void* b)
-{
-    return *(const int*)a - *(const int*)b;
-}
-static void tree_free(void* key)
-{
-    tree_freed++;
-    btc_free(key);
-}
-#endif
-
-void test_sec_btree(void)
-{
-#ifndef _MSC_VER
-    /* every key has to be freed exactly once, regardless of the C library */
-    static const int sizes[] = {0, 1, 2, 3, 100, 5000};
-    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
-        void* root = NULL;
-        for (int k = 0; k < sizes[i]; k++) {
-            int* key = btc_malloc(sizeof(int));
-            *key = (k * 7919) % 5003;
-            u_assert_int_eq(*(int**)tsearch(key, &root, tree_compare) == key, true);
-        }
-        tree_freed = 0;
-        btc_btree_tdestroy(root, tree_free);
-        u_assert_int_eq(tree_freed, sizes[i]);
-    }
-#endif
 }

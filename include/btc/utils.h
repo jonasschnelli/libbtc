@@ -52,16 +52,6 @@ LIBBTC_API char* utils_uint8_to_hex(const uint8_t* bin, size_t l);
 /* does nothing if len is odd */
 LIBBTC_API void utils_reverse_hex(char* h, int len);
 LIBBTC_API void utils_uint256_sethex(char* psz, uint8_t* out);
-LIBBTC_API void btc_cheap_random_bytes(uint8_t* buf, uint32_t len);
-LIBBTC_API void btc_get_default_datadir(cstring* path_out);
-
-//! write everything to the disk, and wait until it is there
-//! returns false after an error, or if file is NULL
-LIBBTC_API bool btc_file_commit(FILE* file);
-
-/* substitute for the GNU only tdestroy: removes all nodes of a tsearch tree
-   and calls freekey (may be NULL) for each key */
-LIBBTC_API void btc_btree_tdestroy(void* root, void (*freekey)(void*));
 
 LIBBTC_END_DECL
 

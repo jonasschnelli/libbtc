@@ -57,6 +57,8 @@
 #include <btc/serialize.h>
 #include <btc/utils.h>
 
+#include "net_utils.h"
+
 static const int BTC_PERIODICAL_NODE_TIMER_S = 3;
 static const unsigned int BTC_PING_INTERVAL_S = 180;
 static const unsigned int BTC_CONNECT_TIMEOUT_S = 10;
@@ -181,7 +183,7 @@ static void event_cb(struct bufferevent* bev, short type, void* ctx)
 static void node_send_ping(btc_node* node)
 {
     uint8_t nonce[8];
-    btc_cheap_random_bytes(nonce, sizeof(nonce));
+    random_nonce(nonce, sizeof(nonce));
     cstring* pingmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PING, nonce, sizeof(nonce));
     btc_node_send(node, pingmsg);
     cstr_free(pingmsg, true);
@@ -766,7 +768,7 @@ static void shuffle(void** items, size_t count)
 {
     for (size_t i = count; i > 1; i--) {
         uint32_t random;
-        btc_cheap_random_bytes((uint8_t*)&random, sizeof(random));
+        random_nonce(&random, sizeof(random));
         void** other = &items[random % i];
         void* tmp = items[i - 1];
         items[i - 1] = *other;

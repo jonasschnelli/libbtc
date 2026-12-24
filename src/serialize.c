@@ -200,51 +200,11 @@ int deser_u256(uint256 vo, struct const_buffer* buf)
     return deser_bytes(vo, buf, 32);
 }
 
-/* Decode a CompactSize with the prefix byte c and the little endian data that
-   follows it. Only the shortest encoding of a value is valid, and values that
-   do not fit into the uint32_t result are rejected instead of truncated. */
-static int varlen_decode(uint32_t* lo, unsigned char c, const unsigned char* data)
-{
-    struct const_buffer buf = {data, sizeof(uint64_t)};
-
-    if (c < 253) {
-        *lo = c;
-        return true;
-    }
-    if (c == 253) {
-        uint16_t v16;
-        if (!deser_u16(&v16, &buf) || v16 < 253)
-            return false;
-        *lo = v16;
-        return true;
-    }
-    if (c == 254) {
-        uint32_t v32;
-        if (!deser_u32(&v32, &buf) || v32 < 0x10000)
-            return false;
-        *lo = v32;
-        return true;
-    }
-    /* every canonical 9 byte encoding is larger than UINT32_MAX */
-    return false;
-}
-
-/* amount of bytes that follow the CompactSize prefix byte */
-static size_t varlen_data_size(unsigned char c)
-{
-    if (c < 253)
-        return 0;
-    if (c == 253)
-        return sizeof(uint16_t);
-    if (c == 254)
-        return sizeof(uint32_t);
-    return sizeof(uint64_t);
-}
-
+/* Only the shortest encoding of a value is valid, and values that are too large are
+   rejected instead of truncated */
 int deser_varlen(uint32_t* lo, struct const_buffer* buf)
 {
     unsigned char c;
-    unsigned char data[sizeof(uint64_t)] = {0};
     uint32_t len;
 
     /* callers that ignore the result must not work with an uninitialized count */
@@ -252,48 +212,25 @@ int deser_varlen(uint32_t* lo, struct const_buffer* buf)
 
     if (!deser_bytes(&c, buf, 1))
         return false;
-    if (!deser_bytes(data, buf, varlen_data_size(c)))
+    if (c < 253) {
+        len = c;
+    } else if (c == 253) {
+        uint16_t v16;
+        if (!deser_u16(&v16, buf) || v16 < 253)
+            return false;
+        len = v16;
+    } else if (c == 254) {
+        if (!deser_u32(&len, buf) || len < 0x10000)
+            return false;
+    } else {
+        /* a value that needs 8 bytes is always larger than BTC_MAX_SERIALIZED_SIZE */
         return false;
-    if (!varlen_decode(&len, c, data) || len > BTC_MAX_SERIALIZED_SIZE)
+    }
+    if (len > BTC_MAX_SERIALIZED_SIZE)
         return false;
 
     *lo = len;
     return true;
-}
-
-int deser_varlen_from_file(uint32_t* lo, FILE* file)
-{
-    uint8_t rawdata[BTC_VARLEN_MAX_SIZE];
-    size_t rawlen = sizeof(rawdata);
-
-    return deser_varlen_file(lo, file, rawdata, &rawlen);
-}
-
-int deser_varlen_file(uint32_t* lo, FILE* file, uint8_t* rawdata, size_t* buflen_inout)
-{
-    unsigned char c;
-    unsigned char data[sizeof(uint64_t)] = {0};
-    size_t data_size;
-
-    *lo = 0;
-
-    if (*buflen_inout < 1)
-        return false;
-
-    if (fread(&c, 1, 1, file) != 1)
-        return false;
-
-    data_size = varlen_data_size(c);
-    if (*buflen_inout < 1 + data_size)
-        return false;
-    if (data_size && fread(data, 1, data_size, file) != data_size)
-        return false;
-
-    rawdata[0] = c;
-    memcpy(rawdata + 1, data, data_size);
-    *buflen_inout = 1 + data_size;
-
-    return varlen_decode(lo, c, data);
 }
 
 int deser_str(char* so, struct const_buffer* buf, size_t maxlen)

@@ -15,6 +15,8 @@
 
 extern void test_wallet(void);
 extern void test_wallet_file_version(void);
+extern void test_wallet_read_varlen(void);
+extern void test_wallet_tree_destroy(void);
 
 int U_TESTS_RUN = 0;
 int U_TESTS_FAIL = 0;
@@ -28,6 +30,8 @@ int main(void)
 
     // u_run_test(test_wallet);
     u_run_test(test_wallet_file_version);
+    u_run_test(test_wallet_read_varlen);
+    u_run_test(test_wallet_tree_destroy);
 
     btc_ecc_stop();
     return U_TESTS_FAIL;

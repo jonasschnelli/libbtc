@@ -80,7 +80,6 @@ A library that should run on small devices and inside other programs has to be m
 | Strings and memory blocks | `memcpy`, `memcmp`, `strlen`, ... | |
 | Out of memory | `fprintf`, `exit` | See below |
 | Errors in the use of libsecp256k1 | `fprintf`, `abort` | Only after a bug in the caller or broken hardware |
-| Helpers for the other two libraries | `fread`, `fflush`, `fdatasync`, `getenv`, `tdelete` | `deser_varlen_file`, `btc_file_commit`, `btc_get_default_datadir`, `btc_btree_tdestroy`. No other function of the core calls them |
 
 To repeat the measurement:
 
@@ -105,7 +104,7 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 | FreeBSD | The core is tested in CI |
 | WebAssembly (WASI) | The core is tested in CI, see below |
 | NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |
-| Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open` and `read`, and [utils.c](../src/utils.c) needs files, `getenv` and `<search.h>`, even if the application provides its own random numbers and allocator |
+| Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open` and `read`, even if the application provides its own random numbers and allocator. Without an operating system, they can be empty functions that return an error |
 
 In CI, the wallet is compiled on Linux, macOS, Windows and FreeBSD, but hardly tested: only the version of its file is checked, because `test_wallet` is disabled in [unittester_wallet.c](../wallet/test/unittester_wallet.c).
 
@@ -304,6 +303,7 @@ These changes break the API or the build of an application. They are collected f
 | `-lbtc` for everything | `-lbtc_net` and `-lbtc_wallet` in front of `-lbtc` |
 | `<btc/tool.h>` (`gen_privatekey`, `hd_derive`, ...) | Not part of the library any more. These were helpers for `bitcointool`, one of them printed to stdout. Use `ecc_key.h` and `bip32.h`, [commontools.c](../tools/commontools.c) shows how |
 | `safe_malloc` | `btc_malloc`, which can use a custom allocator |
+| `btc_file_commit`, `btc_get_default_datadir`, `btc_btree_tdestroy`, `btc_cheap_random_bytes`, `deser_varlen_file`, `deser_varlen_from_file`, `BTC_VARLEN_MAX_SIZE` | Not part of the library any more. Only the other two libraries used them, and have their own now. `btc_random_bytes` and `deser_varlen` remain |
 | `<logdb/*.h>` | Removed, see [liblogdb](https://github.com/liblogdb/liblogdb) |
 | `WITH_LOGDB` | Removed |
 | `btc_bool`, a `uint8_t` | `bool` of `<stdbool.h>`. Replace the name, and compile the application again, because parameters are passed differently. A pointer to an `uint8_t` isn't accepted any more. Callbacks, such as those of `btc_rnd_mapper`, must return `bool` |

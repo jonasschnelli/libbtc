@@ -24,12 +24,27 @@
 
 */
 
+/* fileno and fdatasync are part of POSIX, Linux hides them in strict C99. Has to
+   be the first line of code. */
+#define _DEFAULT_SOURCE 1
+
 #include <btc/headersdb_file.h>
 
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN 1
+#include <windows.h>
+
+#include <io.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include <btc/block.h>
 #include <btc/buffer.h>
@@ -380,6 +395,25 @@ static bool find_hash_in_file(FILE* file, long end, uint256 want_hash, uint32_t 
     return true;
 }
 
+/* write everything to the disk, and wait until it is there */
+static bool file_commit(FILE* file)
+{
+    if (!file || fflush(file) != 0) /* harmless if redundantly called */
+        return false;
+#ifdef _WIN32
+    return FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file))) != 0;
+#elif defined(__linux__) || defined(__NetBSD__)
+    return fdatasync(fileno(file)) == 0;
+#else
+#ifdef F_FULLFSYNC
+    /* on macOS, fsync leaves the data in the cache of the disk. Not every file system supports this */
+    if (fcntl(fileno(file), F_FULLFSYNC, 0) != -1)
+        return true;
+#endif
+    return fsync(fileno(file)) == 0;
+#endif
+}
+
 /* returns an error, or NULL */
 static const char* open_file(headers_db* db, const char* path)
 {
@@ -394,7 +428,7 @@ static const char* open_file(headers_db* db, const char* path)
     if (len == 0 && !ferror(db->file)) {
         memcpy(start, file_hdr_magic, sizeof(file_hdr_magic));
         write_le32(start + sizeof(file_hdr_magic), current_version);
-        if (fseek(db->file, 0, SEEK_SET) != 0 || fwrite(start, sizeof(start), 1, db->file) != 1 || !btc_file_commit(db->file))
+        if (fseek(db->file, 0, SEEK_SET) != 0 || fwrite(start, sizeof(start), 1, db->file) != 1 || !file_commit(db->file))
             return "can't write the headers file";
         return NULL;
     }
@@ -443,6 +477,38 @@ static void headers_db_free(void* ctx)
     btc_free(db);
 }
 
+static void get_default_datadir(cstring* path_out)
+{
+    // Windows < Vista: C:\Documents and Settings\Username\Application Data\Bitcoin
+    // Windows >= Vista: C:\Users\Username\AppData\Roaming\Bitcoin
+    // Mac: ~/Library/Application Support/Bitcoin
+    // Unix: ~/.bitcoin
+#ifdef _WIN32
+    // Windows
+    char* homedrive = getenv("HOMEDRIVE");
+    char* homepath = getenv("HOMEPATH");
+    if (homedrive)
+        cstr_append_buf(path_out, homedrive, strlen(homedrive));
+    if (homepath)
+        cstr_append_buf(path_out, homepath, strlen(homepath));
+#else
+    char* home = getenv("HOME");
+    if (home == NULL || strlen(home) == 0)
+        cstr_append_c(path_out, '/');
+    else
+        cstr_append_buf(path_out, home, strlen(home));
+#ifdef __APPLE__
+    // Mac
+    char* osx_home = "/Library/Application Support/Bitcoin";
+    cstr_append_buf(path_out, osx_home, strlen(osx_home));
+#else
+    // Unix
+    char* posix_home = "/.bitcoin";
+    cstr_append_buf(path_out, posix_home, strlen(posix_home));
+#endif
+#endif
+}
+
 static bool headers_db_load(void* ctx, const char* filename)
 {
     headers_db* db = ctx;
@@ -455,7 +521,7 @@ static bool headers_db_load(void* ctx, const char* filename)
 
     cstring* path = cstr_new(filename);
     if (!filename) {
-        btc_get_default_datadir(path);
+        get_default_datadir(path);
         cstr_append_buf(path, "/headers.db", strlen("/headers.db"));
     }
     const char* error = open_file(db, path->str);
@@ -544,7 +610,7 @@ static bool headers_db_set_checkpoint_start(void* ctx, const btc_checkpoint* che
 static bool headers_db_commit(void* ctx)
 {
     headers_db* db = ctx;
-    if (db->file && !btc_file_commit(db->file))
+    if (db->file && !file_commit(db->file))
         stop_writing(db);
     return !db->write_failed;
 }

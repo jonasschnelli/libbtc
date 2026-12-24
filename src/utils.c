@@ -25,58 +25,12 @@
 
 */
 
-/* fileno and fdatasync are part of POSIX, Linux hides them in strict C99. Has to
-   be the first line of code. */
-#define _DEFAULT_SOURCE 1
-
-#include <ctype.h>
-#include <inttypes.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <time.h>
-
-#ifndef _MSC_VER
-#include <search.h>
-#endif
-
-#include <btc/memory.h>
-#include <btc/random.h>
 #include <btc/utils.h>
 
-#ifdef _WIN32
+#include <ctype.h>
+#include <string.h>
 
-#ifdef _MSC_VER
-#pragma warning(disable : 4786)
-#pragma warning(disable : 4804)
-#pragma warning(disable : 4805)
-#pragma warning(disable : 4717)
-#endif
-
-#ifdef _WIN32_WINNT
-#undef _WIN32_WINNT
-#endif
-#define _WIN32_WINNT 0x0501
-
-#ifdef _WIN32_IE
-#undef _WIN32_IE
-#endif
-#define _WIN32_IE 0x0501
-
-#define WIN32_LEAN_AND_MEAN 1
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-
-#include <io.h> /* for _commit */
-#include <shlobj.h>
-
-#else /* _WIN32 */
-
-#include <fcntl.h>
-#include <unistd.h>
-
-#endif
+#include <btc/memory.h>
 
 static uint8_t buffer_hex_to_uint8[TO_UINT8_HEX_BUF_LEN];
 static char buffer_uint8_to_hex[TO_UINT8_HEX_BUF_LEN];
@@ -245,83 +199,3 @@ void utils_uint256_sethex(char* psz, uint8_t* out)
         out[i / 2] |= (i % 2) ? digit << 4 : digit;
     }
 }
-
-void btc_cheap_random_bytes(uint8_t* buf, uint32_t len)
-{
-    /* nonces must not be predictable, but they are not worth failing for */
-    if (!btc_random_bytes(buf, len, 0))
-        memset(buf, 0, len);
-}
-
-void btc_get_default_datadir(cstring* path_out)
-{
-    // Windows < Vista: C:\Documents and Settings\Username\Application Data\Bitcoin
-    // Windows >= Vista: C:\Users\Username\AppData\Roaming\Bitcoin
-    // Mac: ~/Library/Application Support/Bitcoin
-    // Unix: ~/.bitcoin
-#ifdef _WIN32
-    // Windows
-    char* homedrive = getenv("HOMEDRIVE");
-    char* homepath = getenv("HOMEPATH");
-    if (homedrive)
-        cstr_append_buf(path_out, homedrive, strlen(homedrive));
-    if (homepath)
-        cstr_append_buf(path_out, homepath, strlen(homepath));
-#else
-    char* home = getenv("HOME");
-    if (home == NULL || strlen(home) == 0)
-        cstr_append_c(path_out, '/');
-    else
-        cstr_append_buf(path_out, home, strlen(home));
-#ifdef __APPLE__
-    // Mac
-    char* osx_home = "/Library/Application Support/Bitcoin";
-    cstr_append_buf(path_out, osx_home, strlen(osx_home));
-#else
-    // Unix
-    char* posix_home = "/.bitcoin";
-    cstr_append_buf(path_out, posix_home, strlen(posix_home));
-#endif
-#endif
-}
-
-bool btc_file_commit(FILE* file)
-{
-    if (!file || fflush(file) != 0) /* harmless if redundantly called */
-        return false;
-#ifdef _WIN32
-    return FlushFileBuffers((HANDLE)_get_osfhandle(_fileno(file))) != 0;
-#elif defined(__linux__) || defined(__NetBSD__)
-    return fdatasync(fileno(file)) == 0;
-#else
-#ifdef F_FULLFSYNC
-    /* on macOS, fsync leaves the data in the cache of the disk. Not every file system supports this */
-    if (fcntl(fileno(file), F_FULLFSYNC, 0) != -1)
-        return true;
-#endif
-    return fsync(fileno(file)) == 0;
-#endif
-}
-
-#ifndef _MSC_VER
-/* always matches the root node, the first one tdelete looks at */
-static int btree_match_any(const void* a, const void* b)
-{
-    (void)a;
-    (void)b;
-    return 0;
-}
-
-void btc_btree_tdestroy(void* root, void (*freekey)(void*))
-{
-    /* POSIX only guarantees that a node starts with the key pointer, the rest
-       of the node (and its allocator) is private to the C library. So let the
-       library remove the nodes, always the root, until the tree is empty. */
-    while (root) {
-        void* key = *(void**)root;
-        tdelete(key, &root, btree_match_any);
-        if (freekey)
-            freekey(key);
-    }
-}
-#endif

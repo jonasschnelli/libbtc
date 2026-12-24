@@ -4,11 +4,19 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+/* wallet_utils.h needs POSIX functions, Linux hides them in strict C99. Has to be
+   the first line of code. */
+#define _DEFAULT_SOURCE 1
+
+#include <search.h>
+#include <unistd.h>
+
 #include <btc/base58.h>
+#include <btc/memory.h>
+#include <btc/utils.h>
 #include <btc/wallet.h>
 
-#include <btc/utils.h>
-#include <unistd.h>
+#include "../src/wallet_utils.h"
 #include "utest.h"
 
 static const char* wallettmpfile = "/tmp/dummy";
@@ -199,4 +207,69 @@ void test_wallet_file_version(void)
         u_assert_int_eq(can_load_wallet(path), false);
     }
     unlink(path);
+}
+
+static int tree_freed;
+static int tree_compare(const void* a, const void* b)
+{
+    return *(const int*)a - *(const int*)b;
+}
+static void tree_free(void* key)
+{
+    tree_freed++;
+    btc_free(key);
+}
+
+void test_wallet_tree_destroy(void)
+{
+    /* every key has to be freed exactly once, regardless of the C library */
+    static const int sizes[] = {0, 1, 2, 3, 100, 5000};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
+        void* root = NULL;
+        for (int k = 0; k < sizes[i]; k++) {
+            int* key = btc_malloc(sizeof(int));
+            *key = (k * 7919) % 5003;
+            u_assert_int_eq(*(int**)tsearch(key, &root, tree_compare) == key, true);
+        }
+        tree_freed = 0;
+        tree_destroy(root, tree_free);
+        u_assert_int_eq(tree_freed, sizes[i]);
+    }
+}
+
+void test_wallet_read_varlen(void)
+{
+    static const struct {
+        const char* data;
+        size_t size;
+        bool ok;
+        uint32_t value;
+    } tests[] = {
+        {"\x00", 1, true, 0},
+        {"\xfc", 1, true, 252},
+        {"\xfd\xfd\x00", 3, true, 253},
+        {"\xfe\x00\x00\x01\x00", 5, true, 0x10000},
+        {"\xfe\x00\x00\x00\x02", 5, true, BTC_MAX_SERIALIZED_SIZE},
+        {"\xfe\x01\x00\x00\x02", 5, false, 0},                 /* too large */
+        {"\xff\x00\x00\x00\x00\x01\x00\x00\x00", 9, false, 0}, /* too large */
+        {"\xfd\xfc\x00", 3, false, 0},                         /* not the shortest encoding */
+        {"\xfe\x00\x00\x01", 4, false, 0},                     /* incomplete */
+        {"", 0, false, 0}};
+    static const char* path = "wallet_varlen_test.db";
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        FILE* file = fopen(path, "w+b");
+        u_assert_int_eq(file != NULL, true);
+        u_assert_int_eq(fwrite(tests[i].data, 1, tests[i].size, file) == tests[i].size, true);
+        u_assert_int_eq(file_commit(file), true);
+        rewind(file);
+        uint32_t value = 1234;
+        u_assert_int_eq(read_varlen(&value, file), tests[i].ok);
+        u_assert_int_eq(value == tests[i].value, true);
+        /* and not a byte too much */
+        if (tests[i].ok)
+            u_assert_int_eq(ftell(file) == (long)tests[i].size, true);
+        fclose(file);
+    }
+    remove(path);
+    u_assert_int_eq(file_commit(NULL), false);
 }

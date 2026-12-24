@@ -20,6 +20,8 @@
 #include <btc/utils.h>
 #include <btc/validation.h>
 
+#include "net_utils.h"
+
 /* one input, one output and no scripts */
 static const size_t MIN_TX_SIZE = 60;
 static const size_t BLOCK_HEADER_SIZE = 80;
@@ -212,7 +214,7 @@ static void send_request(btc_block_fetcher* fetcher, btc_node* node)
         request_headers(node, fetcher->last_hash);
     else
         request_block(node, fetcher->hash);
-    btc_cheap_random_bytes(fetcher->ping_nonce, sizeof(fetcher->ping_nonce));
+    random_nonce(fetcher->ping_nonce, sizeof(fetcher->ping_nonce));
     send_message(node, BTC_MSG_PING, fetcher->ping_nonce, sizeof(fetcher->ping_nonce));
 }
 

@@ -33,7 +33,8 @@
 #include <btc/hash.h>
 #include <btc/memory.h>
 #include <btc/serialize.h>
-#include <btc/utils.h>
+
+#include "net_utils.h"
 
 enum {
     BTC_ADDR_TIME_VERSION = 31402,
@@ -168,7 +169,7 @@ void btc_p2p_msg_version_init(btc_p2p_version_msg* msg, const btc_p2p_address* a
         msg->addr_from = *addrFrom;
     else
         btc_p2p_address_init(&msg->addr_from);
-    btc_cheap_random_bytes((uint8_t*)&msg->nonce, sizeof(msg->nonce));
+    random_nonce(&msg->nonce, sizeof(msg->nonce));
     if (strSubVer && strlen(strSubVer) < sizeof(msg->useragent))
         memcpy(msg->useragent, strSubVer, strlen(strSubVer));
 
