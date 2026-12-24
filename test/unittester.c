@@ -44,6 +44,7 @@ extern void test_base58_limits(void);
 extern void test_cstr(void);
 extern void test_buffer(void);
 extern void test_utils(void);
+extern void test_version(void);
 extern void test_serialize(void);
 extern void test_byte_order(void);
 extern void test_serialize_byte_order(void);
@@ -156,6 +157,7 @@ int main(void)
     u_run_test(test_hmac);
     u_run_test(test_base58_limits);
     u_run_test(test_utils);
+    u_run_test(test_version);
     u_run_test(test_cstr);
     u_run_test(test_buffer);
     u_run_test(test_serialize);

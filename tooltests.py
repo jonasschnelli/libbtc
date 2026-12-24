@@ -199,7 +199,9 @@ def test_help():
     for args in ([], ["-h", "1"], ["-c", "unknown"], ["-foobar"], ["-c", "unknown", "-h"], ["--help", "unknown"]):
         output = tool(*args, code=1)
         check(hint in output and len(output.splitlines()) <= 2, "only a hint expected for %s: %s" % (args, output))
-    check(tool(code=1).startswith("Version: "), "no version without a command")
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "include", "btc", "btc.h")) as header:
+        version = ".".join(re.findall(r"^#define BTC_VERSION_(?:MAJOR|MINOR|PATCH) (\d+)$", header.read(), re.M))
+    check(tool(code=1).startswith("Version: libbtc " + version + "\n"), "no version without a command")
 
     # all commands of the source code, except for an old name
     with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "bitcointool.c")) as f:

@@ -34,6 +34,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* The version of these headers. CMakeLists.txt reads it from here. Before 1.0, a new minor version can break
+   the API and the ABI */
+#define BTC_VERSION_MAJOR 0
+#define BTC_VERSION_MINOR 1
+#define BTC_VERSION_PATCH 0
+
 #ifdef __cplusplus
 #define LIBBTC_BEGIN_DECL extern "C" {
 #define LIBBTC_END_DECL }
@@ -77,6 +83,10 @@ LIBBTC_BEGIN_DECL
 
 typedef uint8_t uint256[32];
 typedef uint8_t uint160[20];
+
+//! the version of the library that is linked, for example "0.1.0". With a shared library, it can be another one
+//! than that of the headers
+LIBBTC_API const char* btc_version(void);
 
 LIBBTC_END_DECL
 

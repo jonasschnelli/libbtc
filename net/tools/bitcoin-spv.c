@@ -59,7 +59,7 @@ static const struct option long_options[] = {
 
 static void print_version(void)
 {
-    printf("Version: %s %s\n", PACKAGE_NAME, PACKAGE_VERSION);
+    printf("Version: libbtc %s\n", btc_version());
 }
 
 static const btc_checkpoint* last_checkpoint(void)

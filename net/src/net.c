@@ -354,7 +354,7 @@ btc_node_group* btc_node_group_new(const btc_chainparams* chainparams)
 
     node_group->nodes = vector_new(1, btc_node_free_cb);
     node_group->chainparams = (chainparams ? chainparams : &btc_chainparams_main);
-    snprintf(node_group->clientstr, sizeof(node_group->clientstr), "libbtc 0.1");
+    snprintf(node_group->clientstr, sizeof(node_group->clientstr), "libbtc %s", btc_version());
     node_group->log_write_cb = net_write_log_null;
     node_group->desired_amount_connected_nodes = 3;
 
