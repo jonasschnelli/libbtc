@@ -1,19 +1,23 @@
 #!/usr/bin/env sh
-update_subtree() {
-    # set parameters
-    REMOTE="$1"
-    LOCAL_SUBDIR="$2"
+# Updates src/secp256k1 to a release of libsecp256k1 and commits it:
+#   ./update_subtrees.sh v0.8.0
+# https://github.com/bitcoin-core/secp256k1/releases lists the releases.
+set -e
 
-    # get content from repository
-    git fetch "$REMOTE"
-    FETCH_HEAD="$(git describe --always FETCH_HEAD)"
+REMOTE=https://github.com/bitcoin-core/secp256k1
+LOCAL_SUBDIR=src/secp256k1
 
-    MESSAGE="Merge subtree $LOCAL_SUBDIR from $REMOTE $FETCH_HEAD"
+if [ $# -ne 1 ]; then
+    echo "Usage: $0 <release tag>, for example $0 v0.8.0" >&2
+    exit 2
+fi
+TAG="$1"
 
-    # merge or add the subtree into the worktree
-    git subtree merge --squash --prefix src/"$LOCAL_SUBDIR" "$FETCH_HEAD" --message "$MESSAGE" ||
-        git subtree add --squash --prefix src/"$LOCAL_SUBDIR" "$FETCH_HEAD" --message "$MESSAGE"
-}
+cd "$(dirname "$0")"
 
-# subtrees
-update_subtree https://github.com/bitcoin-core/secp256k1 secp256k1
+# only a tag, never the development branch
+git fetch --no-tags "$REMOTE" "refs/tags/$TAG"
+COMMIT="$(git rev-parse --verify "FETCH_HEAD^{commit}")"
+
+git subtree merge --squash --prefix "$LOCAL_SUBDIR" \
+    --message "Merge subtree secp256k1 from $REMOTE $TAG" "$COMMIT"
