@@ -44,10 +44,13 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 * The strings of `btc_get_peers_from_dns` have to be freed with `btc_free`.
 * The headers database has a new interface in `headersdb.h`. `headersdb_file.h` only contains `btc_headers_db_interface_file`. The format of the file is the same, but headers in it are checked while loading.
 * `bitcoin-spv`: every option that needs a value gets one now, `--timeout` was removed, and the exit code is 1 after an error.
+* Together with the new wallet: random numbers come from a function of the system instead of `/dev/urandom`, `utils_hex_to_uint8` and `utils_uint8_to_hex` are gone (static buffers), `btc_script_op_free` also frees the operation, and `btc_tx_in_copy` and `btc_tx_out_copy` free the old content of the destination.
 
 ### 0.3 How the fixes were checked
 
 The fixes were first checked on macOS arm64 with Apple clang 21, as listed here. Since then, CI runs the tests on every push: on Linux with GCC and clang, with ASan/UBSan and valgrind, on 32 bit, arm64 and big endian (s390x), on Windows (MinGW, without networking), FreeBSD and WebAssembly. All 23 jobs passed for `41a473d6`. **Visual Studio is not tested.**
+
+The commits of the branch `wallet` were tested before their first run in CI: on macOS arm64 (release, ASan/UBSan, shared libraries) and on Debian 12 x86-64 (GCC 12 and clang 14, ASan/UBSan, valgrind, without the SHA instructions, without networking), and with Bitcoin Core 32.1 on macOS. For Windows, 32 bit and s390x, they were only compiled.
 
 * The unit tests pass in the default build and under ASan/UBSan, where the original suite aborted. `tooltests.py` passes with the default build. The regression tests for the findings are in [test/security_tests.c](test/security_tests.c).
 * Official test vectors were added: BIP143, BIP350 addresses and BIP32 vector 5 (invalid keys).
@@ -91,7 +94,7 @@ The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document
 
 ### 0.7 Fuzz targets
 
-Eight libFuzzer targets cover transactions, scripts, addresses, keys, Taproot, the transaction builder, the P2P message parsers (`protocol.c`) and the network client (`net.c`, `netspv.c`, `headersdb_file.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. (The transaction builder came later, and only had a short run.) To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). The wallet, which contains all open high findings, is not covered.
+Eight libFuzzer targets cover transactions, scripts, addresses, keys, Taproot, the transaction builder, the P2P message parsers (`protocol.c`) and the network client (`net.c`, `netspv.c`, `headersdb_file.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. (The transaction builder came later, and only had a short run.) To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). Not covered are the wallet, and the functions that download single blocks or many of them (`netblock.c`, `blockscan.c`).
 
 ### 0.8 The network client
 
@@ -102,6 +105,7 @@ What it does now:
 * The transactions of a block are compared with the merkle root of its header before the application gets any of them.
 * Only data that was requested from this peer is used. A peer that doesn't answer or breaks the rules is replaced.
 * Memory is limited: one message per peer (4 MB), 1 MB of answers that a peer doesn't read, and 5,000 headers.
+* The client prefers peers of different networks (the first 16 bits of an IPv4 address, 32 bits for IPv6), because it is easy to run many nodes with similar addresses.
 
 What an SPV client can't do: it can't check if a transaction is valid, only that miners have put work into its block. **Payments need confirmations.**
 
@@ -109,7 +113,7 @@ What is missing:
 
 * **There is no minimum for the total work.** The last checkpoint is block 967,680 from September 2026, so an attacker has to start with the difficulty of that time. That helps less with every year without a new one. If all peers of a new client belong to an attacker, their chain is accepted, as long as its difficulty follows the rules. An honest peer is enough to prevent it, because its chain has more work.
 * The peers come from DNS seeds at every start, nothing is remembered (M-21). An attacker who controls all of them can hide new blocks.
-* Forks longer than about 144 blocks aren't followed. The application isn't told that a block isn't part of the best chain any more, it has to compare the chain itself.
+* Forks longer than about 144 blocks aren't followed. The application isn't told that a block isn't part of the best chain any more, it has to compare the chain itself. The wallet does that (`btc_wallet_follow_chain`).
 * The connection isn't encrypted, BIP324 is missing.
 * On Windows, networking doesn't work, because `WSAStartup` isn't called.
 

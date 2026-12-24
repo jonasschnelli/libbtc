@@ -133,6 +133,16 @@ Put an empty line between these blocks. If the order inside a block matters, add
 * `//!` in front of a function in a public header: what it does, when it fails and who frees the result.
 * `/* */` or `//` for everything else, the same as in the rest of the file.
 
+### Compiler warnings
+
+The code has none with GCC and clang, and some CI jobs turn them into errors. Do the same before a commit:
+
+```
+cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+```
+
+[CMakeLists.txt](../CMakeLists.txt) enables `-Wall -Wextra -Wstrict-prototypes` for everything, and `-Wmissing-prototypes -Wvla -Wformat=2` for the libraries. `CMAKE_COMPILE_WARNING_AS_ERROR` needs CMake 3.24.
+
 ### Portable code
 
 See [Rules for portable code](architecture.md#rules-for-portable-code).

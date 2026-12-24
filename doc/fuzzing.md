@@ -209,6 +209,7 @@ llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c src/tx_sigha
 ## What is not covered
 
 * **Sockets, timers and DNS** in `net.c`, and the file of the headers database. `fuzz_net` uses neither of them, the unit tests do. A message with 2,000 headers is also too long for a fuzzer.
+* **Downloading single blocks or many of them** (`netblock.c`, `blockscan.c`). They use the same functions as the SPV client for messages, headers, transactions and the merkle root. Only the unit tests check the code around them.
 * **The wallet.** It only gets blocks that the network client has already parsed and checked. SQLite parses its file, and is fuzzed by its own developers.
 * **libsecp256k1.** It has its own tests and is only used through its public functions.
 * **Timing.** Whether the time of an operation depends on a secret can't be seen with this method.

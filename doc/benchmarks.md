@@ -96,10 +96,11 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | **Program that signs, constant** | **1,327,343** | **103,489** |
 | Program that signs, static RAM | 1,056 | 1,088 |
 
-Two things have changed since this measurement, and none of the numbers in this section was measured again on Linux:
+Three things have changed since this measurement, and none of the numbers in this section was measured again on Linux:
 
 * **AES was removed.** The table is already without it. The numbers for `libbtc.a` in the next two sections still contain about 5 KB of it.
 * **The transaction builder, `address.h` and the other functions for complete tasks were added.** They aren't in the table. On macOS arm64, they make the `small` library 7.5 KB larger. The summary adds this to the number above, so 145 KB become about 152 KB. A program that doesn't use these functions doesn't get larger.
+* **The functions with static hex buffers were removed.** The library needs 4 KB less static RAM. For Linux with clang 22 (cross-compiled), it went from 4,488 to 392 bytes in the `fast` profile, and from 4,512 to 416 in the `small` one. The constant part changed by less than 0.2%.
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
 
@@ -120,7 +121,7 @@ A linker takes whole object files from a static library. One used function in `u
 |---|---|
 | `small` | 150,161 |
 | `small`, without SHA256 CPU instructions (`WITH_SHA256_HW=OFF`) | 147,717 |
-| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default | 152,309 |
+| `small` with `-fcf-protection=full -fstack-clash-protection`, which Ubuntu enables by default. CMake sets the second one on Linux since then | 152,309 |
 | `small` with clang 14 instead of GCC 12 | 253,662 |
 | tables of `small`, but `-O3` (`Release`) | 306,214 |
 

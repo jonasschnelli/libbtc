@@ -42,7 +42,7 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 | `listunspent` | The outputs that aren't spent |
 | `listtransactions` | All transactions, also those that only spend |
 
-* **How `sync` works:** the headers come first, from the last checkpoint before the wallet was created. Then it undoes the blocks that aren't part of the best chain any more, and downloads the next ones from several nodes at the same time. No block is stored, only the transactions of the wallet.
+* **How `sync` works:** the headers come first, from the last checkpoint before the wallet was created. Then it undoes the blocks that aren't part of the best chain any more, and downloads the next ones from several nodes at the same time. No block is stored, only the transactions of the wallet. `sync` prints at most one line per second, so it doesn't show every block.
 * **It downloads complete blocks,** so no node learns the addresses. But that is about 250 MB for each day. If it is interrupted, the next `sync` continues where it was.
 * **It can't check if a transaction is valid,** only that miners have put work into its block. So wait for some confirmations. `listunspent` and `listtransactions` print their number. [The security review](../SECURITY_REVIEW.md#08-the-network-client) lists what else the network client can't do.
 * **Files:** `wallet.db` and `headers.db` in the current directory. `headers.db` is the same file that `bitcoin-spv` uses. It can be deleted, `sync` gets it again. The test networks (`--testnet`, `--regtest`) have their own files. `--wallet` and `--headers` select others.
