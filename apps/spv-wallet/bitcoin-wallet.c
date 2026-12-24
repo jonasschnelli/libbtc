@@ -149,7 +149,7 @@ static bool create_wallet(const char* wallet_file, const btc_chainparams* chain)
     if (!read_password(true, password))
         return false;
     btc_wallet* wallet;
-    btc_error error = btc_wallet_create(wallet_file, chain, password, &wallet);
+    btc_error error = btc_wallet_create(wallet_file, BTC_WALLET_FORMAT_SQLITE, chain, password, &wallet);
     btc_mem_zero(password, sizeof(password));
     if (error)
         return print_error(wallet_file, error);

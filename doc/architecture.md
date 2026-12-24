@@ -414,4 +414,6 @@ These changes only concern `libbtc_net`:
 
 A `wallet.db` from before the encryption of the master key is refused too, and stays unchanged. Its table `secrets` contains the master key as text, which `btc_wallet_create_from_key` accepts.
 
+`btc_wallet_create` and `btc_wallet_create_from_key` have a new parameter for the [format of the file](wallet.md#the-file). `BTC_WALLET_FORMAT_LOGDB` is the default for new wallets, `BTC_WALLET_FORMAT_SQLITE` is the format from before. Existing files can still be opened.
+
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

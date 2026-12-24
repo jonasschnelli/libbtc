@@ -1,11 +1,12 @@
 # logdb: the append-only file
 
-logdb is a small file format for data that must never get lost: a file that only grows at its end. After a crash or a power failure, the last change is there completely or not at all, and everything before it is untouched.
+logdb is the default file format of [the wallet](wallet.md): a file that only grows at its end. After a crash or a power failure, the last change is there completely or not at all, and everything before it is untouched.
 
 This document is complete enough to write another program that reads the files. The code is in [logdb.c](../wallet/src/logdb.c), and its interface in [logdb.h](../wallet/src/logdb.h). It isn't a part of the public interface of libbtc.
 
 * [The idea](#the-idea)
 * [The format](#the-format), with an [example](#example)
+* [The records of the wallet](#the-records-of-the-wallet)
 * [Reading](#reading)
 * [Writing](#writing)
 * [Lock](#lock)
@@ -79,6 +80,32 @@ A file with two commits, 104 bytes. The salt is `00 01 02 ... 0b`, a real one is
     03 04000000 000102ff                                               type 3, 4 bytes
 ```
 
+## The records of the wallet
+
+[store_logdb.c](../wallet/src/store_logdb.c) translates between these records and the wallet. Sizes are in bytes, and the last field takes the rest of the record.
+
+| Type | Name | Data |
+|---|---|---|
+| 1 | `WALLET` | Hash of the genesis block (32), time of the creation (8), public key of the account as text (`xpub...`) |
+| 2 | `SECRET` | What it is (1), encryption (1). Only if it is encrypted: salt (16), N (4), r (4), p (4). Then the value |
+| 3 | `NEXT_INDEX` | The index of the next new address (4) |
+| 4 | `TX` | Height of the block (4), position in the block (4), time of the block (4), number of our outputs (4). For each one: its position in the transaction (4), index of its key (4). Then the complete transaction |
+| 5 | `BLOCK` | Height (4), hash (32), time (4) |
+| 6 | `UNDO` | Height (4) |
+
+* **The first commit is always `WALLET` and `SECRET`,** in this order and nothing else. They are an error anywhere else, so nothing that is written later can replace the key.
+* **`SECRET`:** the first byte is 1 for the extended private key of the root as text (`xprv...`). The encryption is 0 for none, or 1 for scrypt and ChaCha20-Poly1305. [wallet.md](wallet.md#the-password) explains how to decrypt it.
+* **`NEXT_INDEX`** never gets smaller. It is 0 if there is no such record.
+* **`TX`** comes before the `BLOCK` that contains it, in the order of the block. The outputs are sorted by their position. Transactions that only spend have none. The amounts, and which output is spent, follow from the transactions.
+* **`BLOCK`** is the block after the last one. The first one, and the first one after everything was undone, can have any height.
+* **`UNDO`** removes all blocks and transactions with this height or a higher one. What they have spent is unspent again.
+* Hashes and transactions have the same bytes as in the P2P protocol. Programs usually show a hash in the reverse order.
+* **An unknown type** of a record, a secret or an encryption comes from a newer version of libbtc: `BTC_ERR_NEWER_VERSION`.
+
+**The state of the wallet is the result of all records, one after the other.** Only the last 1,001 blocks matter, older ones are ignored.
+
+**After an interrupted write,** the wallet leaves out one address. The last commit could also have been complete and damaged later, and then somebody could already know the address in it. Everything else is found in the blocks again.
+
 ## Reading
 
 1. Check the first 8 bytes and the checksum of the header, then the version.
@@ -112,7 +139,7 @@ A valid commit without a record, or with a record that is longer than the commit
 3. Write the commit at the end with one call.
 4. Wait until it is on the disk. Only then tell the caller that it worked.
 
-**A new file** is created with the mode 0600. Its header and the first commit are written together, and then the directory is written to the disk too, because it contains the name of the file. Until then, there is no valid file, and the caller has to delete it after an error.
+**A new file** is created with the mode 0600. Its header and the first commit are written together, and then the directory is written to the disk too, because it contains the name of the file. Until then, there is no valid file, and the caller has to delete it after an error. A program that is killed in these milliseconds can leave a file behind that can't be opened.
 
 **Waiting for the disk** is `fsync`, on macOS `F_FULLFSYNC`, and on Windows `FlushFileBuffers`. With `fsync` on macOS, the data can still be in the cache of the disk. This is most of the time that a commit takes, about 4 ms on a Mac with an SSD. Write several records in one commit if they can wait.
 
@@ -162,5 +189,7 @@ Several readers at the same time would be possible with a shared lock, without a
 | Every call of the system fails once, or the disk stays broken | The state before or after the commit |
 | Commits are missing, repeated, from another file, or have invalid content and right checksums | See [Reading](#reading) |
 | The file is open in the same program, in another one, in one that was killed, or it is replaced | See [Lock](#lock) |
+
+The wallet has its own tests with this format in [wallet_tests.c](../wallet/test/wallet_tests.c). They write records that the wallet never writes, with right checksums. They kill it at more than 150 random writes, let random calls of the system fail, and compare the wallet with a second implementation after each one. All blocks are found again, and no address is given out twice.
 
 Nothing here has pulled the plug of a real computer.

@@ -105,11 +105,11 @@ A password encrypts the master key. It is optional, because a lost password mean
   * Without a password, the wallet compares the key and the addresses whenever it is opened. That doesn't help if both were replaced.
 * The password can't be changed, and an existing wallet can't be encrypted later. Create a new wallet for this.
 
-An encrypted key can also be decrypted without libbtc, with any library that has these two functions. The columns are those of the table `secrets`:
+An encrypted key can also be decrypted without libbtc, with any library that has these two functions. The parameters are in the record `SECRET` of [logdb](logdb.md#the-records-of-the-wallet), or in the table `secrets` of SQLite:
 
 ```
-key    = scrypt(password, salt, N = scrypt_n, r = scrypt_r, p = scrypt_p, 32 bytes)
-"xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data = type, value)
+key    = scrypt(password, salt, N, r, p, 32 bytes)
+"xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data = "xprv", value)
 ```
 
 The last 16 bytes of `value` are the tag. The nonce is always zero, because each key is only used once: every file has its own random salt.
@@ -126,7 +126,29 @@ The last 16 bytes of `value` are the tag. The nonce is always zero, because each
 
 ## The file
 
-It is a [SQLite](https://sqlite.org) database, so its content can be seen with the program `sqlite3`:
+There are two formats. Both can do the same, and the file knows which one it is:
+
+| | `BTC_WALLET_FORMAT_LOGDB`, the default | `BTC_WALLET_FORMAT_SQLITE` |
+|---|---|---|
+| What it is | A file that only grows at its end, see [logdb.md](logdb.md) | A [SQLite](https://sqlite.org) database |
+| Good for | Everything | Looking at the content with SQL |
+| A new wallet | 0.4 KB | 32 KB |
+| Each block | 69 bytes, or 45 if several are written together. They stay in the file, so one year needs up to 3.6 MB | Only the last 1,000 stay |
+
+A wallet can't be converted from one format to the other yet. The difference is only in the file: the wallet keeps its transactions and the last blocks in memory, and calculates the balance from them.
+
+Only the master key is irreplaceable. The rest can be found again in the blocks.
+
+* **Who can read it:** only the user who has created it (mode 0600). Windows uses the permissions of the directory. Without a password, a copy of the file, for example in a backup, is enough to spend the coins.
+* **Crashes:** a block is stored completely or not at all. The wallet waits until the data is really on the disk. Blocks without a transaction for the wallet are written together every few seconds. After a crash, they are downloaded again.
+* **One program at a time:** the file is locked while it is open, so nobody else can write or read it with libbtc. After waiting for half a second, there is `BTC_ERR_FILE_IN_USE`.
+* **When it is opened,** the whole file is checked for damage. A file of another network, or of a newer version of the format, is refused and stays as it is.
+* **After an error of the disk,** the wallet goes back to what is in the file, and can still be used. If waiting for the disk has failed, it has to be opened again before it can write.
+* **Backup:** close the wallet, then copy the file. Nobody can spend with an encrypted copy without the password, but everybody can see its addresses and payments. A `wallet.db-journal` next to a SQLite file belongs to a crash. Don't delete it, SQLite needs it to repair the file.
+
+### The tables of a SQLite file
+
+The program `sqlite3` can show them:
 
 | Table | Content |
 |---|---|
@@ -136,16 +158,12 @@ It is a [SQLite](https://sqlite.org) database, so its content can be seen with t
 | `txs` | The transactions of the wallet, with their block |
 | `outputs` | The outputs that belong to the wallet, and what has spent them |
 
-Only the master key is irreplaceable. The rest can be found again in the blocks.
+### Another format
 
-* **Who can read it:** only the user who has created it (mode 0600). Windows uses the permissions of the directory. Without a password, a copy of the file, for example in a backup, is enough to spend the coins.
-* **Crashes:** a block is stored completely or not at all. The wallet waits until the data is really on the disk (`synchronous=EXTRA`, `fullfsync`). Blocks without a transaction for the wallet are written together every few seconds. After a crash, they are downloaded again.
-* **One program at a time:** the file is locked while it is open.
-* **When it is opened,** the whole file is checked for damage. A file of another network, or of a different version of the format, is refused.
-* **Backup:** close the wallet, then copy the file. Nobody can spend with an encrypted copy without the password, but everybody can see its addresses and payments. A `wallet.db-journal` next to it belongs to a crash. Don't delete it, the wallet needs it to repair the file.
+[store.h](../wallet/src/store.h) is the border between the wallet and its file. A format is a table of eight functions that store records and return them in the same order. It knows nothing about keys or balances.
 
 ## How it was checked
 
-The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They also open damaged files and copies from the middle of a transaction. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
+The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They run with both formats, and also open damaged files and copies from the middle of a change. [logdb.md](logdb.md#how-it-was-tested) has more about crashes and errors of the disk. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
 
 `apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. For `--verify`, it replaces the public key or the whole wallet, takes an address, and restores the file. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key. At the end, the type, the path and the received amount of all 106 addresses were the same too.

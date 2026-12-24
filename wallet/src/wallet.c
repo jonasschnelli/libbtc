@@ -670,7 +670,26 @@ static btc_error test_password(btc_wallet* wallet, const char* password)
     return error ? BTC_ERR_INVALID_DATA : BTC_OK; /* the password itself can't be wrong */
 }
 
-btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
+static btc_error create_store(const char* path, btc_wallet_format format, const wallet_keys* keys, wallet_store** store_out)
+{
+    switch (format) {
+    case BTC_WALLET_FORMAT_LOGDB:
+        return btc_wallet_store_logdb.create(path, keys, store_out);
+    case BTC_WALLET_FORMAT_SQLITE:
+        return btc_wallet_store_sqlite.create(path, keys, store_out);
+    }
+    return BTC_ERR_INVALID_ARGUMENT;
+}
+
+/* The first bytes of the file decide. SQLite looks at them itself, because nobody else should open its files, see
+   has_sqlite_format */
+static btc_error open_store(const char* path, wallet_store** store_out)
+{
+    const btc_error error = btc_wallet_store_sqlite.open(path, store_out);
+    return error || *store_out ? error : btc_wallet_store_logdb.open(path, store_out);
+}
+
+btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
 {
     if (!wallet_out)
         return BTC_ERR_INVALID_ARGUMENT;
@@ -690,7 +709,7 @@ btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* ch
     wallet_store* store = NULL;
     btc_error error = make_keys(chain, master, birthday, password, &keys);
     if (!error)
-        error = btc_wallet_store_sqlite.create(path, &keys, &store);
+        error = create_store(path, format, &keys, &store);
     btc_mem_zero(&keys, sizeof(keys));
     if (error)
         return error;
@@ -708,7 +727,7 @@ btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* ch
     return error;
 }
 
-btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out)
+btc_error btc_wallet_create(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out)
 {
     btc_hdnode master;
     if (!wallet_out)
@@ -716,7 +735,7 @@ btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, cons
     *wallet_out = NULL;
     btc_error error = btc_hdnode_generate(&master);
     if (!error)
-        error = btc_wallet_create_from_key(path, chain, &master, (uint64_t)time(NULL), password, wallet_out);
+        error = btc_wallet_create_from_key(path, format, chain, &master, (uint64_t)time(NULL), password, wallet_out);
     btc_mem_zero(&master, sizeof(master));
     return error;
 }
@@ -729,10 +748,8 @@ btc_error btc_wallet_open(const char* path, const btc_chainparams* chain, btc_wa
     if (!path || !path[0] || !chain)
         return BTC_ERR_INVALID_ARGUMENT;
     wallet_store* store;
-    const btc_error error = btc_wallet_store_sqlite.open(path, &store);
-    if (error)
-        return error;
-    return store ? load_wallet(store, chain, wallet_out) : BTC_ERR_INVALID_DATA;
+    const btc_error error = open_store(path, &store);
+    return error ? error : load_wallet(store, chain, wallet_out);
 }
 
 btc_error btc_wallet_close(btc_wallet* wallet)

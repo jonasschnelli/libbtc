@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 #include <btc/ecc.h>
+#include <btc/wallet.h>
 
 #include "utest.h"
 
@@ -30,6 +31,7 @@ extern void test_logdb_lock_of_process(void);
 extern void test_logdb_replaced_file(void);
 #endif
 extern void test_logdb_no_leaks(void);
+extern void set_wallet_test_format(btc_wallet_format format);
 extern void test_wallet_create(void);
 extern void test_wallet_open(void);
 extern void test_wallet_file_mode(void);
@@ -37,10 +39,8 @@ extern void test_wallet_password(void);
 extern void test_wallet_invalid_password(void);
 extern void test_wallet_salt(void);
 extern void test_wallet_test_of_new_key(void);
-extern void test_wallet_damaged_secret(void);
 extern void test_wallet_locked(void);
-extern void test_wallet_damaged_file(void);
-extern void test_wallet_damaged_content(void);
+extern void test_wallet_other_files(void);
 extern void test_wallet_addresses(void);
 extern void test_wallet_find_address(void);
 extern void test_wallet_receive_and_spend(void);
@@ -49,12 +49,26 @@ extern void test_wallet_block_order(void);
 extern void test_wallet_flush(void);
 extern void test_wallet_lookup_window(void);
 extern void test_wallet_invalid_blocks(void);
+extern void test_wallet_large_sum(void);
 extern void test_wallet_reorg(void);
 extern void test_wallet_reorg_everything(void);
 extern void test_wallet_forget_blocks(void);
 extern void test_wallet_arguments(void);
 extern void test_wallet_no_leaks(void);
 extern void test_wallet_random(void);
+/* BTC_WALLET_FORMAT_LOGDB */
+extern void test_wallet_records(void);
+extern void test_wallet_damaged_records(void);
+extern void test_wallet_damaged_secret_record(void);
+extern void test_wallet_damaged_last_commit(void);
+extern void test_wallet_failed_create(void);
+extern void test_wallet_damaged_while_open(void);
+extern void test_wallet_crashes(void);
+extern void test_wallet_failures(void);
+/* BTC_WALLET_FORMAT_SQLITE */
+extern void test_wallet_damaged_secret(void);
+extern void test_wallet_damaged_file(void);
+extern void test_wallet_damaged_content(void);
 
 int U_TESTS_RUN = 0;
 int U_TESTS_FAIL = 0;
@@ -84,31 +98,50 @@ int main(void)
 #endif
     u_run_test(test_logdb_no_leaks);
 
-    u_run_test(test_wallet_create);
-    u_run_test(test_wallet_open);
-    u_run_test(test_wallet_file_mode);
-    u_run_test(test_wallet_password);
-    u_run_test(test_wallet_invalid_password);
-    u_run_test(test_wallet_salt);
-    u_run_test(test_wallet_test_of_new_key);
+    static const btc_wallet_format FORMATS[] = {BTC_WALLET_FORMAT_LOGDB, BTC_WALLET_FORMAT_SQLITE};
+    for (size_t i = 0; i < sizeof(FORMATS) / sizeof(FORMATS[0]); i++) {
+        printf("format %d\n", (int)FORMATS[i]);
+        set_wallet_test_format(FORMATS[i]);
+        u_run_test(test_wallet_create);
+        u_run_test(test_wallet_open);
+        u_run_test(test_wallet_file_mode);
+        u_run_test(test_wallet_password);
+        u_run_test(test_wallet_invalid_password);
+        u_run_test(test_wallet_salt);
+        u_run_test(test_wallet_test_of_new_key);
+        u_run_test(test_wallet_locked);
+        u_run_test(test_wallet_other_files);
+        u_run_test(test_wallet_addresses);
+        u_run_test(test_wallet_find_address);
+        u_run_test(test_wallet_receive_and_spend);
+        u_run_test(test_wallet_coinbase);
+        u_run_test(test_wallet_block_order);
+        u_run_test(test_wallet_flush);
+        u_run_test(test_wallet_lookup_window);
+        u_run_test(test_wallet_invalid_blocks);
+        u_run_test(test_wallet_large_sum);
+        u_run_test(test_wallet_reorg);
+        u_run_test(test_wallet_reorg_everything);
+        u_run_test(test_wallet_forget_blocks);
+        u_run_test(test_wallet_arguments);
+        u_run_test(test_wallet_no_leaks);
+        u_run_test(test_wallet_random);
+    }
+
+    set_wallet_test_format(BTC_WALLET_FORMAT_LOGDB);
+    u_run_test(test_wallet_records);
+    u_run_test(test_wallet_damaged_records);
+    u_run_test(test_wallet_damaged_secret_record);
+    u_run_test(test_wallet_damaged_last_commit);
+    u_run_test(test_wallet_failed_create);
+    u_run_test(test_wallet_damaged_while_open);
+    u_run_test(test_wallet_crashes);
+    u_run_test(test_wallet_failures);
+
+    set_wallet_test_format(BTC_WALLET_FORMAT_SQLITE);
     u_run_test(test_wallet_damaged_secret);
-    u_run_test(test_wallet_locked);
     u_run_test(test_wallet_damaged_file);
     u_run_test(test_wallet_damaged_content);
-    u_run_test(test_wallet_addresses);
-    u_run_test(test_wallet_find_address);
-    u_run_test(test_wallet_receive_and_spend);
-    u_run_test(test_wallet_coinbase);
-    u_run_test(test_wallet_block_order);
-    u_run_test(test_wallet_flush);
-    u_run_test(test_wallet_lookup_window);
-    u_run_test(test_wallet_invalid_blocks);
-    u_run_test(test_wallet_reorg);
-    u_run_test(test_wallet_reorg_everything);
-    u_run_test(test_wallet_forget_blocks);
-    u_run_test(test_wallet_arguments);
-    u_run_test(test_wallet_no_leaks);
-    u_run_test(test_wallet_random);
 
     btc_ecc_stop();
     return U_TESTS_FAIL;

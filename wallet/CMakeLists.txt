@@ -1,4 +1,4 @@
-# btc_wallet: receives bitcoins, stored in a SQLite file (experimental, not for real funds). Part of
+# btc_wallet: receives bitcoins, stored in one file (experimental, not for real funds). Part of
 # libbtc, so the functions and options come from the CMakeLists.txt in the directory above.
 
 FIND_LIBRARY(SQLITE3 sqlite3 REQUIRED)
@@ -11,6 +11,7 @@ LIBBTC_ADD_LIBRARY(btc_wallet
     HEADERS include/btc/wallet.h
     SOURCES
         src/logdb.c
+        src/store_logdb.c
         src/store_sqlite.c
         src/wallet.c
 )

@@ -4,7 +4,7 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-/* A wallet for receiving bitcoins, stored in a SQLite file. It can't spend them yet.
+/* A wallet for receiving bitcoins, stored in one file. It can't spend them yet.
 
    It has one master key and gives out P2WPKH addresses (bc1q...) with the keys m/84h/0h/0h/0/i of BIP84, or
    m/84h/1h/0h/0/i on test networks. The application adds complete blocks, one after the other. The wallet stores
@@ -12,7 +12,7 @@
 
    btc_wallet* wallet;
    char address[BTC_ADDRESS_MAX_SIZE];
-   btc_error error = btc_wallet_create("wallet.db", &btc_chainparams_main, password, &wallet);
+   btc_error error = btc_wallet_create("wallet.db", BTC_WALLET_FORMAT_LOGDB, &btc_chainparams_main, password, &wallet);
    if (!error)
        error = btc_wallet_get_new_address(wallet, address, sizeof(address));
    ... btc_wallet_add_block(wallet, height, &header, txs) ...
@@ -23,7 +23,9 @@
    STORED IN PLAIN TEXT. Then everybody who can read the file can spend the bitcoins. Only the user who has created the
    file has access to it (mode 0600, not on Windows). A LOST PASSWORD CAN'T BE RESTORED.
 
-   Only one program can use a file at a time. A wallet object must not be used by several threads at once. */
+   The file is locked as long as the wallet is open: nobody else can write or read it with libbtc, but it can be copied.
+   After a crash or a power failure, it contains everything up to the last change that was written. An address that was
+   given out is never lost. A wallet object must not be used by several threads at once. */
 
 #ifndef __LIBBTC_WALLET_H__
 #define __LIBBTC_WALLET_H__
@@ -53,22 +55,28 @@ typedef struct btc_wallet_ btc_wallet;
 /* FILE */
 /* =================================== */
 
+/* Both formats can do the same. A wallet can't be converted from one to the other. More: doc/wallet.md */
+typedef enum btc_wallet_format_ {
+    BTC_WALLET_FORMAT_LOGDB = 0, /* the default: a small file that only grows at its end, see doc/logdb.md */
+    BTC_WALLET_FORMAT_SQLITE     /* a SQLite database, for example to search it with SQL */
+} btc_wallet_format;
+
 /* If one of these functions fails, wallet_out is NULL. Every wallet has to be closed. */
 
 //! Create a wallet with a new random master key. The file must not exist: BTC_ERR_FILE_EXISTS. password: NULL or an empty
 //! text for a wallet that isn't encrypted. Only printable ASCII characters are allowed: BTC_ERR_INVALID_PASSWORD.
 //! It can't be changed later. A password needs 128 MB of memory for a moment. The encrypted key is decrypted again as a
 //! test, BTC_ERR_INVALID_DATA if that fails. No file is left after an error
-LIBBTC_API btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out);
+LIBBTC_API btc_error btc_wallet_create(const char* path, btc_wallet_format format, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out);
 
 //! The same with an existing master key, which needs its private key: BTC_ERR_NO_KEY. birthday is the time when it was
 //! created, as seconds since 1970. No earlier block is searched for its transactions. 0 if it isn't known
-LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out);
+LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out);
 
-//! open an existing wallet, without its password
+//! open an existing wallet, without its password. The file knows its format
 //! - BTC_ERR_FILE: the file doesn't exist or can't be used
-//! - BTC_ERR_FILE_IN_USE: another program has opened it
-//! - BTC_ERR_INVALID_DATA: it isn't a wallet, or it is damaged
+//! - BTC_ERR_FILE_IN_USE: it is open somewhere else, also after waiting for half a second
+//! - BTC_ERR_INVALID_DATA: it isn't a wallet, or it is damaged. Then it isn't changed
 //! - BTC_ERR_WRONG_NETWORK, BTC_ERR_NEWER_VERSION
 LIBBTC_API btc_error btc_wallet_open(const char* path, const btc_chainparams* chain, btc_wallet** wallet_out);
 
