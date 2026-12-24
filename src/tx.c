@@ -531,6 +531,12 @@ btc_error btc_txid_from_hex(const char* hex, uint256 txid_out)
 
 void btc_tx_in_copy(btc_tx_in* dest, const btc_tx_in* src)
 {
+    if (dest == src)
+        return;
+
+    cstr_free(dest->script_sig, true);
+    vector_free(dest->witness_stack, true);
+
     memcpy(&dest->prevout, &src->prevout, sizeof(dest->prevout));
     dest->sequence = src->sequence;
 
@@ -557,6 +563,11 @@ void btc_tx_in_copy(btc_tx_in* dest, const btc_tx_in* src)
 
 void btc_tx_out_copy(btc_tx_out* dest, const btc_tx_out* src)
 {
+    if (dest == src)
+        return;
+
+    cstr_free(dest->script_pubkey, true);
+
     dest->value = src->value;
 
     if (!src->script_pubkey)

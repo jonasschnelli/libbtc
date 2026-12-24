@@ -96,6 +96,7 @@ extern void test_sec_random_failure(void);
 extern void test_sec_serialize(void);
 extern void test_sec_tx(void);
 extern void test_sec_script(void);
+extern void test_sec_copy(void);
 extern void test_taproot_vectors(void);
 extern void test_taproot_pay_to_address(void);
 extern void test_taproot_tagged_hash(void);
@@ -212,6 +213,7 @@ int main(void)
     u_run_test(test_sec_serialize);
     u_run_test(test_sec_tx);
     u_run_test(test_sec_script);
+    u_run_test(test_sec_copy);
 
     u_run_test(test_taproot_vectors);
     u_run_test(test_taproot_pay_to_address);

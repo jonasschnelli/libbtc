@@ -99,23 +99,15 @@ btc_script_op* btc_script_op_new(void)
 
 void btc_script_op_free(btc_script_op* script_op)
 {
-    if (script_op->data) {
-        btc_free(script_op->data);
-        script_op->data = NULL;
-    }
-    script_op->datalen = 0;
-    script_op->op = OP_0;
+    if (!script_op)
+        return;
+    btc_free(script_op->data);
+    btc_free(script_op);
 }
 
 void btc_script_op_free_cb(void* data)
 {
-    if (!data)
-        return;
-
-    btc_script_op* script_op = data;
-    btc_script_op_free(script_op);
-
-    btc_free(script_op);
+    btc_script_op_free(data);
 }
 
 bool btc_script_get_ops(const cstring* script_in, vector* ops_out)

@@ -25,6 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "alloc_count.h"
 #include "utest.h"
 
 static cstring* cstr_from_hex(const char* hex)
@@ -644,4 +645,62 @@ void test_sec_script(void)
     u_assert_int_eq(btc_script_classify(multisig, NULL), BTC_TX_MULTISIG);
     cstr_free(multisig, true);
     vector_free(pubkeys, true);
+}
+
+/* a copy replaces the old content of its destination, without a leak */
+void test_sec_copy(void)
+{
+    alloc_count_start();
+
+    btc_tx_in* in = btc_tx_in_new();
+    in->script_sig = cstr_new("script");
+    in->prevout.n = 7;
+    in->sequence = 3;
+    vector_add(in->witness_stack, cstr_new("item"));
+    btc_tx_in* in_copy = btc_tx_in_new();
+    in_copy->script_sig = cstr_new("old script");
+    vector_add(in_copy->witness_stack, cstr_new("old item"));
+    for (int i = 0; i < 2; i++) {
+        btc_tx_in_copy(in_copy, in);
+        u_assert_int_eq(in_copy->prevout.n, 7);
+        u_assert_int_eq(in_copy->sequence, 3);
+        u_assert_int_eq(in_copy->script_sig != in->script_sig, true);
+        u_assert_str_eq(in_copy->script_sig->str, "script");
+        u_assert_int_eq(in_copy->witness_stack->len, 1);
+        u_assert_str_eq(((cstring*)vector_idx(in_copy->witness_stack, 0))->str, "item");
+    }
+    btc_tx_in_copy(in, in); /* nothing changes */
+    u_assert_str_eq(in->script_sig->str, "script");
+    u_assert_int_eq(in->witness_stack->len, 1);
+    btc_tx_in empty;
+    memset(&empty, 0, sizeof(empty));
+    btc_tx_in_copy(in_copy, &empty);
+    u_assert_int_eq(in_copy->script_sig == NULL && in_copy->witness_stack == NULL, true);
+    btc_tx_in_free(in_copy);
+    btc_tx_in_free(in);
+
+    btc_tx_out* out = btc_tx_out_new();
+    out->value = 5;
+    out->script_pubkey = cstr_new("script");
+    btc_tx_out* out_copy = btc_tx_out_new();
+    out_copy->script_pubkey = cstr_new("old script");
+    btc_tx_out_copy(out_copy, out);
+    btc_tx_out_copy(out, out);
+    u_assert_int_eq(out_copy->value, 5);
+    u_assert_int_eq(out_copy->script_pubkey != out->script_pubkey, true);
+    u_assert_str_eq(out_copy->script_pubkey->str, "script");
+    u_assert_str_eq(out->script_pubkey->str, "script");
+    btc_tx_out_free(out_copy);
+    btc_tx_out_free(out);
+
+    /* like all other functions with this name, it frees the object too */
+    btc_script_op* op = btc_script_op_new();
+    op->data = btc_malloc(3);
+    op->datalen = 3;
+    btc_script_op_free(op);
+    btc_script_op_free(btc_script_op_new());
+    btc_script_op_free(NULL);
+
+    u_assert_int_eq((int)alloc_count_in_use(), 0);
+    alloc_count_stop();
 }

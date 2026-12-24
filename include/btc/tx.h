@@ -76,11 +76,13 @@ typedef struct btc_tx_ {
 //! create a new tx input
 LIBBTC_API btc_tx_in* btc_tx_in_new(void);
 LIBBTC_API void btc_tx_in_free(btc_tx_in* tx_in);
+//! copy everything. dest has to be an initialized input, its old script and witness are freed
 LIBBTC_API void btc_tx_in_copy(btc_tx_in* dest, const btc_tx_in* src);
 
 //! create a new tx output
 LIBBTC_API btc_tx_out* btc_tx_out_new(void);
 LIBBTC_API void btc_tx_out_free(btc_tx_out* tx_out);
+//! copy everything. dest has to be an initialized output, its old script is freed
 LIBBTC_API void btc_tx_out_copy(btc_tx_out* dest, const btc_tx_out* src);
 
 //! create a new tx input
