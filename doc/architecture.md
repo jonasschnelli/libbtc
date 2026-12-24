@@ -304,6 +304,7 @@ These changes break the API or the build of an application. They are collected f
 | `<btc/tool.h>` (`gen_privatekey`, `hd_derive`, ...) | Not part of the library any more. These were helpers for `bitcointool`, one of them printed to stdout. Use `ecc_key.h` and `bip32.h`, [commontools.c](../tools/commontools.c) shows how |
 | `safe_malloc` | `btc_malloc`, which can use a custom allocator |
 | `btc_file_commit`, `btc_get_default_datadir`, `btc_btree_tdestroy`, `btc_cheap_random_bytes`, `deser_varlen_file`, `deser_varlen_from_file`, `BTC_VARLEN_MAX_SIZE` | Not part of the library any more. Only the other two libraries used them, and have their own now. `btc_random_bytes` and `deser_varlen` remain |
+| `<btc/aes256_cbc.h>`, `<btc/ctaes.h>` | Removed. No part of the library used AES, and CBC doesn't protect data against changes. Use [ctaes](https://github.com/bitcoin-core/ctaes) or libsodium |
 | `<logdb/*.h>` | Removed, see [liblogdb](https://github.com/liblogdb/liblogdb) |
 | `WITH_LOGDB` | Removed |
 | `btc_bool`, a `uint8_t` | `bool` of `<stdbool.h>`. Replace the name, and compile the application again, because parameters are passed differently. A pointer to an `uint8_t` isn't accepted any more. Callbacks, such as those of `btc_rnd_mapper`, must return `bool` |

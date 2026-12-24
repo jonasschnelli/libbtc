@@ -6,7 +6,7 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.39 MB** of code and constants, or **150 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
+* The core library has **1.38 MB** of code and constants, or **145 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
 * 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
 * The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 42% and signing 47% longer.
 * An ECDSA signature needs about 2.1 KB of stack, verifying one about 5.2 KB. Signing a transaction with one input takes 2.8 KB of stack and 0.8 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot. Tweaking the key and verifying the new signature need as much stack there as verifying an ECDSA signature.
@@ -90,12 +90,13 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | Keys and addresses | 24,709 | 22,056 |
 | Transactions, scripts, blocks | 23,151 | 19,516 |
 | Containers, memory, random numbers, utilities | 6,851 | 5,741 |
-| AES | 6,325 | 5,372 |
 | Taproot | 2,468 | 2,267 |
-| **`libbtc.a`, constant** | **1,388,617** | **150,161** |
+| **`libbtc.a`, constant** | **1,382,292** | **144,789** |
 | `libbtc.a`, static RAM | 4,912 | 4,944 |
 | **Program that signs, constant** | **1,327,343** | **103,489** |
 | Program that signs, static RAM | 1,056 | 1,088 |
+
+The numbers were measured when the library still contained AES. This table is without it. The next two sections weren't measured again, their numbers for `libbtc.a` contain about 5 KB of AES.
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
 

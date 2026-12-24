@@ -29,7 +29,6 @@ Features
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
-* AES-256-CBC in constant time ([ctaes](https://github.com/bitcoin-core/ctaes))
 
 ### What is missing
 
@@ -61,7 +60,7 @@ Facts
 
 | | | Details |
 |---|---|---|
-| Size | 1.39 MB of code and tables, or 150 KB with the `small` profile. A program that derives a key and signs a transaction needs 103 KB | [doc/benchmarks.md](doc/benchmarks.md) |
+| Size | 1.38 MB of code and tables, or 145 KB with the `small` profile. A program that derives a key and signs a transaction needs 103 KB | [doc/benchmarks.md](doc/benchmarks.md) |
 | Memory | Signing a transaction with one input takes about 2.8 KB of stack and 0.8 KB of heap for SegWit, and 5.8 KB of stack and 0.7 KB of heap for Taproot | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 24 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
 | Tests | The unit tests execute 93% of the lines and 85% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST and RFC 4231, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](#test-vectors-for-taproot) | [test/](test/) |

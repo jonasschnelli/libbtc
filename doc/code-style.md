@@ -40,7 +40,7 @@ git config core.hooksPath contrib/hooks
 
 ### Code that is left out
 
-[.clang-format-ignore](../.clang-format-ignore) lists files from other projects (libsecp256k1, ctaes, segwit_addr) and generated files. They keep their own style, so that they are easy to compare with the original.
+[.clang-format-ignore](../.clang-format-ignore) lists files from other projects (libsecp256k1, segwit_addr) and generated files. They keep their own style, so that they are easy to compare with the original.
 
 If clang-format makes a table hard to read, put `// clang-format off: <reason>` and `// clang-format on` around it. Use it only for data.
 

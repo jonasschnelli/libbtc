@@ -7,7 +7,6 @@
 /* Regression tests for the findings in SECURITY_REVIEW.md, most of them only
    show the full effect in a build with -fsanitize=address,undefined */
 
-#include <btc/aes256_cbc.h>
 #include <btc/base58.h>
 #include <btc/bip32.h>
 #include <btc/chainparams.h>
@@ -22,7 +21,6 @@
 #include <btc/utils.h>
 #include <btc/vector.h>
 
-#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -457,12 +455,6 @@ void test_sec_serialize(void)
     char odd[] = "abc";
     utils_reverse_hex(odd, 3);
     u_assert_str_eq(odd, "abc");
-
-    /* aes sizes */
-    uint8_t aeskey[32] = {0}, iv[16] = {0}, in[32] = {0}, out[48];
-    u_assert_int_eq(aes256_cbc_encrypt(aeskey, iv, in, -1, 1, out), 0);
-    u_assert_int_eq(aes256_cbc_encrypt(aeskey, iv, in, INT_MAX, 1, out), 0);
-    u_assert_int_eq(aes256_cbc_decrypt(aeskey, iv, in, -16, 1, out), 0);
 }
 
 void test_sec_tx(void)

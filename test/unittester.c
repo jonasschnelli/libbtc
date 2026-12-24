@@ -62,7 +62,6 @@ extern void test_bip32(void);
 extern void test_ecc(void);
 extern void test_vector(void);
 extern void test_vector_empty(void);
-extern void test_aes(void);
 extern void test_tx_serialization(void);
 extern void test_tx_sighash(void);
 extern void test_tx_sighash_ext(void);
@@ -155,7 +154,6 @@ int main(void)
     u_run_test(test_random);
     u_run_test(test_bitcoin_hash);
     u_run_test(test_base58check);
-    u_run_test(test_aes);
 
     u_run_test(test_bip32);
     u_run_test(test_ecc);

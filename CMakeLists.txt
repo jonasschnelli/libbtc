@@ -254,7 +254,6 @@ SET(SECP256K1
 LIBBTC_ADD_LIBRARY(btc
     DESCRIPTION "Bitcoin keys, addresses, scripts, transactions and signing"
     HEADERS
-        include/btc/aes256_cbc.h
         include/btc/base58.h
         include/btc/bip32.h
         include/btc/block.h
@@ -263,7 +262,6 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/buffer.h
         include/btc/chainparams.h
         include/btc/cstr.h
-        include/btc/ctaes.h
         include/btc/ecc_key.h
         include/btc/ecc.h
         include/btc/hash.h
@@ -280,14 +278,12 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/utils.h
         include/btc/vector.h
     SOURCES
-        src/aes256_cbc.c
         src/base58.c
         src/bip32.c
         src/block.c
         src/buffer.c
         src/chainparams.c
         src/cstr.c
-        src/ctaes.c
         src/ecc_key.c
         src/ecc_libsecp256k1.c
         src/hmac.c
@@ -413,7 +409,6 @@ ENDIF()
 IF(USE_TESTS)
     LIBBTC_ADD_UNIT_TESTS(tests btc
         tools/commontools.c
-        test/aes_tests.c
         test/alloc_count.c
         test/base58check_tests.c
         test/bip32_tests.c
