@@ -8,7 +8,8 @@ Usage: BITCOIND=<path of bitcoind> regtest_wallet.py [build directory]
 
 Core mines blocks, pays to the addresses of bitcoin-wallet, spends these coins again and
 throws blocks away. After each step, bitcoin-wallet needs the same unspent outputs as the
-UTXO set of the node, and the same transactions as Core's wallet.
+UTXO set of the node, and the same transactions as Core's wallet. At the end, the type, the path
+and the received amount of each address have to be the same too.
 
 The node runs in a temporary directory, without connections to other nodes. An existing
 node on the same computer isn't touched.
@@ -31,11 +32,11 @@ class Tests:
         self.node, self.program, self.directory, self.port = node, program, directory, port
         self.failed = self.payments = self.spends = self.reorgs = 0
 
-    def wallet(self, command, stdin=""):
-        result = subprocess.run([self.program, "--regtest", "--ips", "127.0.0.1:%d" % self.port, command], cwd=self.directory, input=stdin,
+    def wallet(self, *command, stdin=""):
+        result = subprocess.run([self.program, "--regtest", "--ips", "127.0.0.1:%d" % self.port, *command], cwd=self.directory, input=stdin,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
         if result.returncode != 0:
-            sys.exit("ERROR: %s: %s%s" % (command, result.stdout, result.stderr))
+            sys.exit("ERROR: %s: %s%s" % (" ".join(command), result.stdout, result.stderr))
         return result.stdout
 
     def check(self, name, expected, received):
@@ -64,6 +65,19 @@ class Tests:
         txids = {tx["txid"] for tx in self.node.rpc("listtransactions", "*", 100000, wallet="same") if tx["confirmations"] > 0}
         self.check(step + ", transactions", sorted(txids), sorted(line.split("  ")[3] for line in self.wallet("listtransactions").splitlines()))
 
+    def compare_addresses(self):
+        # Core doesn't know the names of the types, but P2WPKH is version 0 with 20 bytes
+        lines = [line.split() for line in self.wallet("listaddresses", "--details").splitlines()]
+        for address, received, _, address_type, path in lines:
+            core = self.node.rpc("getaddressinfo", address, wallet="same")
+            program = (core["witness_version"], len(core["witness_program"]) // 2)
+            # with the coins from mining that can't be spent yet
+            amount = "%.8f" % self.node.rpc("getreceivedbyaddress", address, 1, True, wallet="same")
+            self.check("details of " + address, (True, core["hdkeypath"], (0, 20), "P2WPKH", amount), (core["ismine"], path, program, address_type, received))
+            info = dict(line.split(":", 1) for line in self.wallet("addressinfo", address).splitlines())
+            self.check("info of " + address, [address, address_type, path, received + " BTC", "no"], [value.strip() for value in info.values()])
+        return len(lines)
+
     def run(self):
         random.seed(1)
         rpc = self.node.rpc
@@ -72,7 +86,7 @@ class Tests:
         rpc("generatetoaddress", 101, core_address)
 
         # the same key in both. There is no command that prints it, because nobody should need that
-        self.wallet("create", "\n") # no password, so the key is readable
+        self.wallet("create", stdin="\n") # no password, so the key is readable
         db = sqlite3.connect(os.path.join(self.directory, "wallet-regtest.db"))
         master = db.execute("SELECT value FROM secrets").fetchone()[0]
         db.close()
@@ -129,6 +143,7 @@ class Tests:
                             rpc("sendrawtransaction", rpc("gettransaction", entry["txid"], wallet="same")["hex"])
                         except RPCError:
                             pass  # it needs one of the others, or coins that don't exist any more
+        self.check("number of addresses", 106, self.compare_addresses())
         print("%d payments, %d spends and %d reorganizations, %d failed checks" % (self.payments, self.spends, self.reorgs, self.failed))
         return self.failed
 
