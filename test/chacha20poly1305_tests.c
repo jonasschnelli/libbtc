@@ -1,0 +1,404 @@
+/**********************************************************************
+ * Copyright (c) 2014-present The Bitcoin Core developers             *
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
+
+/* The vectors are from src/test/crypto_tests.cpp of Bitcoin Core v32.1. They contain all of RFC 8439 for these
+   functions. The one with an overflow of the counter is missing, because btc_chacha20poly1305_encrypt doesn't allow it. */
+
+#include <btc/chacha20poly1305.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+#include <btc/utils.h>
+
+#include "../src/chacha20poly1305_internal.h"
+#include "utest.h"
+
+#define ARRAYLEN(a) (sizeof(a) / sizeof((a)[0]))
+#define MAX_LEN 600
+
+struct chacha20_vector {
+    const char* message; /* empty: only the key stream */
+    const char* key;
+    const char* nonce;
+    uint32_t counter;
+    const char* result;
+};
+
+struct poly1305_vector {
+    const char* message;
+    const char* key;
+    const char* tag;
+};
+
+struct aead_vector {
+    const char* plain;
+    const char* aad;
+    const char* key;
+    const char* nonce;
+    const char* cipher; /* with the tag */
+};
+
+static const struct chacha20_vector chacha20_vectors[] = {
+    {"",
+     "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "000000090000004a00000000", 1,
+     "10f1e7e4d13b5915500fdd1fa32071c4c7d1f4c733c068030422aa9ac3d46c4ed2826446079faa0914c2d705d98b02a2"
+     "b5129cd1de164eb9cbd083e8a2503c4e"},
+    {"4c616469657320616e642047656e746c656d656e206f662074686520636c617373206f66202739393a20496620492063"
+     "6f756c64206f6666657220796f75206f6e6c79206f6e652074697020666f7220746865206675747572652c2073756e73"
+     "637265656e20776f756c642062652069742e",
+     "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "000000000000004a00000000", 1,
+     "6e2e359a2568f98041ba0728dd0d6981e97e7aec1d4360c20a27afccfd9fae0bf91b65c5524733ab8f593dabcd62b357"
+     "1639d624e65152ab8f530c359f0861d807ca0dbf500d6a6156a38e088a22b65e52bc514d16ccf806818ce91ab7793736"
+     "5af90bbf74a35be6b40b8eedf2785e42874d"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000", 0,
+     "76b8e0ada0f13d90405d6ae55386bd28bdd219b8a08ded1aa836efcc8b770dc7da41597c5157488d7724e03fb8d84a37"
+     "6a43b8f41518a11cc387b669b2ee6586"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000", 1,
+     "9f07e7be5551387a98ba977c732d080dcb0f29a048e3656912c6533e32ee7aed29b721769ce64e43d57133b074d839d5"
+     "31ed1f28510afb45ace10a1f4b794d6f"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000001", "000000000000000000000000", 1,
+     "3aeb5224ecf849929b9d828db1ced4dd832025e8018b8160b82284f3c949aa5a8eca00bbb4a73bdad192b5c42f73f2fd"
+     "4e273644c8b36125a64addeb006c13a0"},
+    {"",
+     "00ff000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000", 2,
+     "72d54dfbf12ec44b362692df94137f328fea8da73990265ec1bbbea1ae9af0ca13b25aa26cb4a648cb9b9d1be65b2c09"
+     "24a66c54d545ec1b7374f4872e99f096"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000002", 0,
+     "c2c64d378cd536374ae204b9ef933fcd1a8b2288b3dfa49672ab765b54ee27c78a970e0e955c14f3a88e741b97c286f7"
+     "5f8fc299e8148362fa198a39531bed6d"},
+    {"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+     "00000000000000000000000000000000",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000", 0,
+     "76b8e0ada0f13d90405d6ae55386bd28bdd219b8a08ded1aa836efcc8b770dc7da41597c5157488d7724e03fb8d84a37"
+     "6a43b8f41518a11cc387b669b2ee6586"},
+    {"416e79207375626d697373696f6e20746f20746865204945544620696e74656e6465642062792074686520436f6e7472"
+     "696275746f7220666f72207075626c69636174696f6e20617320616c6c206f722070617274206f6620616e2049455446"
+     "20496e7465726e65742d4472616674206f722052464320616e6420616e792073746174656d656e74206d616465207769"
+     "7468696e2074686520636f6e74657874206f6620616e204945544620616374697669747920697320636f6e7369646572"
+     "656420616e20224945544620436f6e747269627574696f6e222e20537563682073746174656d656e747320696e636c75"
+     "6465206f72616c2073746174656d656e747320696e20494554462073657373696f6e732c2061732077656c6c20617320"
+     "7772697474656e20616e6420656c656374726f6e696320636f6d6d756e69636174696f6e73206d61646520617420616e"
+     "792074696d65206f7220706c6163652c207768696368206172652061646472657373656420746f",
+     "0000000000000000000000000000000000000000000000000000000000000001", "000000000000000000000002", 1,
+     "a3fbf07df3fa2fde4f376ca23e82737041605d9f4f4f57bd8cff2c1d4b7955ec2a97948bd3722915c8f3d337f7d37005"
+     "0e9e96d647b7c39f56e031ca5eb6250d4042e02785ececfa4b4bb5e8ead0440e20b6e8db09d881a7c6132f420e527950"
+     "42bdfa7773d8a9051447b3291ce1411c680465552aa6c405b7764d5e87bea85ad00f8449ed8f72d0d662ab052691ca66"
+     "424bc86d2df80ea41f43abf937d3259dc4b2d0dfb48a6c9139ddd7f76966e928e635553ba76c5c879d7b35d49eb2e62b"
+     "0871cdac638939e25e8a1e0ef9d5280fa8ca328b351c3c765989cbcf3daa8b6ccc3aaf9f3979c92b3720fc88dc95ed84"
+     "a1be059c6499b9fda236e7e818b04b0bc39c1e876b193bfe5569753f88128cc08aaa9b63d1a16f80ef2554d7189c411f"
+     "5869ca52c5b83fa36ff216b9c1d30062bebcfd2dc5bce0911934fda79a86f6e698ced759c3ff9b6477338f3da4f9cd85"
+     "14ea9982ccafb341b2384dd902f3d1ab7ac61dd29c6f21ba5b862f3730e37cfdc4fd806c22f221"},
+    {"2754776173206272696c6c69672c20616e642074686520736c6974687920746f7665730a446964206779726520616e64"
+     "2067696d626c6520696e2074686520776162653a0a416c6c206d696d737920776572652074686520626f726f676f7665"
+     "732c0a416e6420746865206d6f6d65207261746873206f757467726162652e",
+     "1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0", "000000000000000000000002", 42,
+     "62e6347f95ed87a45ffae7426f27a1df5fb69110044c0d73118effa95b01e5cf166d3df2d721caf9b21e5fb14c616871"
+     "fd84c54f9d65b283196c7fe4f60553ebf39c6402c42234e32a356b3e764312a61a5532055716ead6962568f87d3f3f77"
+     "04c6a8d1bcd1bf4d50d6154b6da731b187b58dfd728afa36757a797ac188d1"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000000", 0,
+     "76b8e0ada0f13d90405d6ae55386bd28bdd219b8a08ded1aa836efcc8b770dc7"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000001", "000000000000000000000002", 0,
+     "ecfa254f845f647473d3cb140da9e87606cb33066c447b87bc2666dde3fbb739"},
+    {"",
+     "1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0", "000000000000000000000002", 0,
+     "965e3bc6f9ec7ed9560808f4d229f94b137ff275ca9b3fcbdd59deaad23310ae"},
+    {"",
+     "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "000000000000004a00000000", 1,
+     "224f51f3401bd9e12fde276fb8631ded8c131f823d2c06e27e4fcaec9ef3cf788a3b0aa372600a92b57974cded2b9334"
+     "794cba40c63e34cdea212c4cf07d41b769a6749f3f630f4122cafe28ec4dc47e26d4346d70b98c73f3e9c53ac40c5945"
+     "398b6eda1a832c89c167eacd901d7e2bf363"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000001", "000000000000000000000000", 0,
+     "4540f05a9f1fb296d7736e7b208e3c96eb4fe1834688d2604f450952ed432d41bbe2a0b6ea7566d2a5d1e7e20d42af2c"
+     "53d792b1c43fea817e9ad275ae546963"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000000000000000001", 0,
+     "de9cba7bf3d69ef5e786dc63973f653a0b49e015adbff7134fcb7df137821031e85a050278a7084527214f73efc7fa5b"
+     "5277062eb7a0433e445f41e3"},
+    {"",
+     "0000000000000000000000000000000000000000000000000000000000000000", "000000000100000000000000", 0,
+     "ef3fdfd6c61578fbf5cf35bd3dd33b8009631634d21e42ac33960bd138e50d32111e4caf237ee53ca8ad6426194a8854"
+     "5ddc497a0b466e7d6bbdb0041b2f586b"},
+    {"",
+     "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f", "000000000001020304050607", 0,
+     "f798a189f195e66982105ffb640bb7757f579da31602fc93ec01ac56f85ac3c134a4547b733b46413042c94400491769"
+     "05d3be59ea1c53f15916155c2be8241a38008b9a26bc35941e2444177c8ade6689de95264986d95889fb60e84629c9bd"
+     "9a5acb1cc118be563eb9b3a4a472f82e09a7e778492b562ef7130e88dfe031c79db9d4f7c7a899151b9a475032b63fc3"
+     "85245fe054e3dd5a97a5f576fe064025d3ce042c566ab2c507b138db853e3d6959660996546cc9c4a6eafdc777c040d7"
+     "0eaf46f76dad3979e5c5360c3317166a1c894c94a371876a94df7628fe4eaaf2ccb27d5aaae0ad7ad0f9d4b6ad3b5409"
+     "8746d4524d38407a6deb3ab78fab78c9"}};
+
+static const struct poly1305_vector poly1305_vectors[] = {
+    {"43727970746f6772617068696320466f72756d2052657365617263682047726f7570",
+     "85d6be7857556d337f4452fe42d506a80103808afb0db2fd4abff6af4149f51b", "a8061dc1305136c6c22b8baf0c0127a9"},
+    {"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+     "00000000000000000000000000000000",
+     "0000000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000"},
+    {"416e79207375626d697373696f6e20746f20746865204945544620696e74656e6465642062792074686520436f6e7472"
+     "696275746f7220666f72207075626c69636174696f6e20617320616c6c206f722070617274206f6620616e2049455446"
+     "20496e7465726e65742d4472616674206f722052464320616e6420616e792073746174656d656e74206d616465207769"
+     "7468696e2074686520636f6e74657874206f6620616e204945544620616374697669747920697320636f6e7369646572"
+     "656420616e20224945544620436f6e747269627574696f6e222e20537563682073746174656d656e747320696e636c75"
+     "6465206f72616c2073746174656d656e747320696e20494554462073657373696f6e732c2061732077656c6c20617320"
+     "7772697474656e20616e6420656c656374726f6e696320636f6d6d756e69636174696f6e73206d61646520617420616e"
+     "792074696d65206f7220706c6163652c207768696368206172652061646472657373656420746f",
+     "0000000000000000000000000000000036e5f6b5c5e06070f0efca96227a863e", "36e5f6b5c5e06070f0efca96227a863e"},
+    {"416e79207375626d697373696f6e20746f20746865204945544620696e74656e6465642062792074686520436f6e7472"
+     "696275746f7220666f72207075626c69636174696f6e20617320616c6c206f722070617274206f6620616e2049455446"
+     "20496e7465726e65742d4472616674206f722052464320616e6420616e792073746174656d656e74206d616465207769"
+     "7468696e2074686520636f6e74657874206f6620616e204945544620616374697669747920697320636f6e7369646572"
+     "656420616e20224945544620436f6e747269627574696f6e222e20537563682073746174656d656e747320696e636c75"
+     "6465206f72616c2073746174656d656e747320696e20494554462073657373696f6e732c2061732077656c6c20617320"
+     "7772697474656e20616e6420656c656374726f6e696320636f6d6d756e69636174696f6e73206d61646520617420616e"
+     "792074696d65206f7220706c6163652c207768696368206172652061646472657373656420746f",
+     "36e5f6b5c5e06070f0efca96227a863e00000000000000000000000000000000", "f3477e7cd95417af89a6b8794c310cf0"},
+    {"2754776173206272696c6c69672c20616e642074686520736c6974687920746f7665730a446964206779726520616e64"
+     "2067696d626c6520696e2074686520776162653a0a416c6c206d696d737920776572652074686520626f726f676f7665"
+     "732c0a416e6420746865206d6f6d65207261746873206f757467726162652e",
+     "1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0", "4541669a7eaaee61e708dc7cbcc5eb62"},
+    {"ffffffffffffffffffffffffffffffff",
+     "0200000000000000000000000000000000000000000000000000000000000000", "03000000000000000000000000000000"},
+    {"02000000000000000000000000000000",
+     "02000000000000000000000000000000ffffffffffffffffffffffffffffffff", "03000000000000000000000000000000"},
+    {"fffffffffffffffffffffffffffffffff0ffffffffffffffffffffffffffffff11000000000000000000000000000000",
+     "0100000000000000000000000000000000000000000000000000000000000000", "05000000000000000000000000000000"},
+    {"fffffffffffffffffffffffffffffffffbfefefefefefefefefefefefefefefe01010101010101010101010101010101",
+     "0100000000000000000000000000000000000000000000000000000000000000", "00000000000000000000000000000000"},
+    {"fdffffffffffffffffffffffffffffff",
+     "0200000000000000000000000000000000000000000000000000000000000000", "faffffffffffffffffffffffffffffff"},
+    {"e33594d7505e43b900000000000000003394d7505e4379cd010000000000000000000000000000000000000000000000"
+     "01000000000000000000000000000000",
+     "0100000000000000040000000000000000000000000000000000000000000000", "14000000000000005500000000000000"},
+    {"e33594d7505e43b900000000000000003394d7505e4379cd010000000000000000000000000000000000000000000000",
+     "0100000000000000040000000000000000000000000000000000000000000000", "13000000000000000000000000000000"},
+    {"8e993b9f48681273c29650ba32fc76ce48332ea7164d96a4476fb8c531a1186ac0dfc17c98dce87b4da7f011ec48c972"
+     "71d2c20f9b928fe2270d6fb863d51738b48eeee314a7cc8ab932164548e526ae90224368517acfeabd6bb3732bc0e9da"
+     "99832b61ca01b6de56244a9e88d5f9b37973f622a43d14a6599b1f654cb45a74e355a5",
+     "eea6a7251c1e72916d11c2cb214d3c252539121d8e234e652d651fa4c8cff880", "f3ffc7703f9400e52a7dfb4b3d3305d9"},
+    {"000000000000000000000094000000000000b07c4300000000002c002600d50000000000000000000000000000bc5800"
+     "0000000000000000c9000000dd00000000000000000000d34c000000000000000000000000f9009100000000000000c2"
+     "4b0000e900000000000000000000000000000000000e000000270000740000000000000003000000000000f100000000"
+     "0000dce20000000000000039000000000000000000000000000000000000000000000000000000520000000000000000"
+     "000000000000000000000000009500000000000000000000000000cf00826700000000a9000000000000000000000000"
+     "000000000000000000790000000000000000de0000004c000000000033000000000000000000000000002800aa000000"
+     "00003300860000e000000000",
+     "6e543496db3cf677592989891ab021f58390feb84fb419fbc7bb516a60bfa302", "7ea80968354d40d9d790b45310caf7f3"},
+    {"0000005900000000c40000002f000000000000000000000000000000296900000000e800003700000000000000000000"
+     "0000000b000000000000000000000000000000000000000000000000001800006e0000000000a4000000000000000000"
+     "00000000000000004d00000000000000b0000000000000000000005a000000000000000000b7c3000000000000005400"
+     "00000000000000000000000a0000000000005b0000000000000000000000000000000000002d00e70000000000000000"
+     "000000000000003400006800d70000000000000000000036000000000000000000eb0000000000000000000000000000"
+     "0000000000000000000000002800000037000000000000000000000000000000000000000000000000000000008f0000"
+     "000000000000000000000000",
+     "f0b659a4f3143d8a1e1dacb9a409fe7e7cd501dfb58b16a2623046c5d337922a", "0e410fa9d7a40ac582e77546be9a72bb"}};
+
+static const struct aead_vector aead_vectors[] = {
+    {"4c616469657320616e642047656e746c656d656e206f662074686520636c617373206f66202739393a20496620492063"
+     "6f756c64206f6666657220796f75206f6e6c79206f6e652074697020666f7220746865206675747572652c2073756e73"
+     "637265656e20776f756c642062652069742e",
+     "50515253c0c1c2c3c4c5c6c7",
+     "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f", "070000004041424344454647",
+     "d31a8d34648e60db7b86afbc53ef7ec2a4aded51296e08fea9e2b5a736ee62d63dbea45e8ca9671282fafb69da92728b"
+     "1a71de0a9e060b2905d6a5b67ecd3b3692ddbd7f2d778b8c9803aee328091b58fab324e4fad675945585808b4831d7bc"
+     "3ff4def08e4b7a9de576d26586cec64b61161ae10b594f09e26a7e902ecbd0600691"},
+    {"496e7465726e65742d4472616674732061726520647261667420646f63756d656e74732076616c696420666f72206120"
+     "6d6178696d756d206f6620736978206d6f6e74687320616e64206d617920626520757064617465642c207265706c6163"
+     "65642c206f72206f62736f6c65746564206279206f7468657220646f63756d656e747320617420616e792074696d652e"
+     "20497420697320696e617070726f70726961746520746f2075736520496e7465726e65742d4472616674732061732072"
+     "65666572656e6365206d6174657269616c206f7220746f2063697465207468656d206f74686572207468616e20617320"
+     "2fe2809c776f726b20696e2070726f67726573732e2fe2809d",
+     "f33388860000000000004e91",
+     "1c9240a5eb55d38af333888604f6b5f0473917c1402b80099dca5cbc207075c0", "000000000102030405060708",
+     "64a0861575861af460f062c79be643bd5e805cfd345cf389f108670ac76c8cb24c6cfc18755d43eea09ee94e382d26b0"
+     "bdb7b73c321b0100d4f03b7f355894cf332f830e710b97ce98c8a84abd0b948114ad176e008d33bd60f982b1ff37c855"
+     "9797a06ef4f0ef61c186324e2b3506383606907b6a7c02b0f9f6157b53c867e4b9166c767b804d46a59b5216cde7a4e9"
+     "9040c5a40433225ee282a1b0a06c523eaf4534d7f83fa1155b0047718cbc546a0d072b04b3564eea1b422273f548271a"
+     "0bb2316053fa76991955ebd63159434ecebb4e466dae5a1073a6727627097a1049e617d91d361094fa68f0ff77987130"
+     "305beaba2eda04df997b714d6c6f2c29a6ad5cb4022b02709beead9d67890cbb22392336fea1851f38"},
+    {"8d2d6a8befd9716fab35819eaac83b33269afb9f1a00fddf66095a6c0cd91951a6b7ad3db580be0674c3f0b55f618e34",
+     "",
+     "72ddc73f07101282bbbcf853b9012a9f9695fc5d36b303a97fd0845d0314e0c3", "5fb7323424407feb375558b3",
+     "f760b8224fb2a317b1b07875092606131232a5b86ae142df5df1c846a7f6341af2564483dd77f836be45e6230808ffe4"
+     "02a6f0a3e8be074b3d1f4ea8a7b09451"},
+    {"",
+     "36970d8a704c065de16250c18033de5a400520ac1b5842b24551e5823a3314f3946285171e04a81ebfbe3566e312e74a"
+     "b80e94c7dd2ff4e10de0098a58d0f503",
+     "77adda51d6730b9ad6c995658cbd49f581b2547e7c0c08fcc24ceec797461021", "88da901fa47144f83efada75",
+     "aaae5bb81e8407c94b2ae86ae0c7efbe"}};
+
+/* returns the length */
+static size_t from_hex(const char* hex, uint8_t* out)
+{
+    int len = 0;
+    utils_hex_to_bin(hex, out, (int)strlen(hex), &len);
+    return (size_t)len;
+}
+
+void test_chacha20(void)
+{
+    uint8_t message[MAX_LEN], expected[MAX_LEN], result[MAX_LEN], key[32], nonce[12];
+    for (size_t i = 0; i < ARRAYLEN(chacha20_vectors); i++) {
+        const struct chacha20_vector* vector = &chacha20_vectors[i];
+        const size_t len = from_hex(vector->result, expected);
+        memset(message, 0, sizeof(message));
+        if (vector->message[0])
+            u_assert_uint32_eq(from_hex(vector->message, message), len);
+        u_assert_uint32_eq(from_hex(vector->key, key), sizeof(key));
+        u_assert_uint32_eq(from_hex(vector->nonce, nonce), sizeof(nonce));
+        memset(result, 0xaa, sizeof(result));
+        btc_chacha20_xor(key, nonce, vector->counter, message, len, result);
+        u_assert_mem_eq(result, expected, len);
+        u_assert_int_eq(result[len], 0xaa);
+        /* the same buffer */
+        btc_chacha20_xor(key, nonce, vector->counter, message, len, message);
+        u_assert_mem_eq(message, expected, len);
+    }
+}
+
+void test_poly1305(void)
+{
+    uint8_t message[MAX_LEN], key[32], expected[16], tag[16];
+    poly1305_ctx ctx;
+    for (size_t i = 0; i < ARRAYLEN(poly1305_vectors); i++) {
+        const struct poly1305_vector* vector = &poly1305_vectors[i];
+        const size_t len = from_hex(vector->message, message);
+        u_assert_uint32_eq(from_hex(vector->key, key), sizeof(key));
+        u_assert_uint32_eq(from_hex(vector->tag, expected), sizeof(expected));
+        /* in one part, and in three parts of all sizes */
+        for (size_t first = 0; first <= len; first++) {
+            const size_t second = first * 7 % (len - first + 1);
+            btc_poly1305_init(&ctx, key);
+            btc_poly1305_update(&ctx, message, first);
+            btc_poly1305_update(&ctx, message + first, second);
+            btc_poly1305_update(&ctx, message + first + second, len - first - second);
+            btc_poly1305_final(&ctx, tag);
+            u_assert_mem_eq(tag, expected, sizeof(tag));
+        }
+    }
+    /* the key is erased */
+    static const poly1305_ctx empty;
+    u_assert_mem_eq(&ctx, &empty, sizeof(ctx));
+
+    /* The tag of the tags of the messages with a length of 0 to 255. All bytes of the message and the key are the length */
+    poly1305_ctx total;
+    from_hex("01020304050607fffefdfcfbfaf9ffffffffffffffffffffffffffff00000000", key);
+    btc_poly1305_init(&total, key);
+    for (int i = 0; i < 256; i++) {
+        memset(key, i, sizeof(key));
+        memset(message, i, sizeof(message));
+        btc_poly1305_init(&ctx, key);
+        btc_poly1305_update(&ctx, message, (size_t)i);
+        btc_poly1305_final(&ctx, tag);
+        btc_poly1305_update(&total, tag, sizeof(tag));
+    }
+    btc_poly1305_final(&total, tag);
+    from_hex("64afe2e8d6ad7bbdd287f97c44623d39", expected);
+    u_assert_mem_eq(tag, expected, sizeof(tag));
+}
+
+/* the result has to be false, and the output only zeros */
+static bool is_refused(const uint8_t* key, const uint8_t* nonce, const uint8_t* aad, size_t aad_len, const uint8_t* cipher, size_t cipher_len)
+{
+    uint8_t plain[MAX_LEN];
+    memset(plain, 0xaa, sizeof(plain));
+    if (btc_chacha20poly1305_decrypt(key, nonce, aad, aad_len, cipher, cipher_len, plain))
+        return false;
+    for (size_t i = 0; i + BTC_CHACHA20POLY1305_TAG_LENGTH < cipher_len; i++) {
+        if (plain[i] != 0)
+            return false;
+    }
+    return true;
+}
+
+void test_chacha20poly1305(void)
+{
+    uint8_t plain[MAX_LEN], aad[MAX_LEN], expected[MAX_LEN], result[MAX_LEN], key[32], nonce[12];
+    for (size_t i = 0; i < ARRAYLEN(aead_vectors); i++) {
+        const struct aead_vector* vector = &aead_vectors[i];
+        const size_t len = from_hex(vector->plain, plain);
+        const size_t aad_len = from_hex(vector->aad, aad);
+        const size_t cipher_len = from_hex(vector->cipher, expected);
+        u_assert_uint32_eq(cipher_len, len + BTC_CHACHA20POLY1305_TAG_LENGTH);
+        u_assert_uint32_eq(from_hex(vector->key, key), sizeof(key));
+        u_assert_uint32_eq(from_hex(vector->nonce, nonce), sizeof(nonce));
+
+        memset(result, 0xaa, sizeof(result));
+        u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, aad, aad_len, plain, len, result), true);
+        u_assert_mem_eq(result, expected, cipher_len);
+        u_assert_int_eq(result[cipher_len], 0xaa);
+        memset(result, 0xaa, sizeof(result));
+        u_assert_int_eq(btc_chacha20poly1305_decrypt(key, nonce, aad, aad_len, expected, cipher_len, result), true);
+        u_assert_mem_eq(result, plain, len);
+        u_assert_int_eq(result[len], 0xaa);
+
+        /* the same buffer */
+        memcpy(result, plain, len);
+        u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, aad, aad_len, result, len, result), true);
+        u_assert_mem_eq(result, expected, cipher_len);
+        u_assert_int_eq(btc_chacha20poly1305_decrypt(key, nonce, aad, aad_len, result, cipher_len, result), true);
+        u_assert_mem_eq(result, plain, len);
+
+        /* one wrong bit anywhere, and a wrong length */
+        for (size_t bit = 0; bit < cipher_len * 8; bit++) {
+            expected[bit / 8] ^= (uint8_t)(1 << bit % 8);
+            u_assert_int_eq(is_refused(key, nonce, aad, aad_len, expected, cipher_len), true);
+            expected[bit / 8] ^= (uint8_t)(1 << bit % 8);
+        }
+        for (size_t bit = 0; bit < aad_len * 8; bit++) {
+            aad[bit / 8] ^= (uint8_t)(1 << bit % 8);
+            u_assert_int_eq(is_refused(key, nonce, aad, aad_len, expected, cipher_len), true);
+            aad[bit / 8] ^= (uint8_t)(1 << bit % 8);
+        }
+        for (size_t wrong_len = 0; wrong_len < cipher_len; wrong_len++)
+            u_assert_int_eq(is_refused(key, nonce, aad, aad_len, expected, wrong_len), true);
+        if (aad_len > 0)
+            u_assert_int_eq(is_refused(key, nonce, aad, aad_len - 1, expected, cipher_len), true);
+        key[31] ^= 1;
+        u_assert_int_eq(is_refused(key, nonce, aad, aad_len, expected, cipher_len), true);
+        key[31] ^= 1;
+        nonce[11] ^= 1;
+        u_assert_int_eq(is_refused(key, nonce, aad, aad_len, expected, cipher_len), true);
+        nonce[11] ^= 1;
+        u_assert_int_eq(is_refused(key, nonce, aad, aad_len, expected, cipher_len), false);
+    }
+}
+
+void test_chacha20poly1305_arguments(void)
+{
+    static const uint8_t key[32] = {1}, nonce[12] = {2}, plain[3] = {3};
+    uint8_t cipher[19], result[3];
+
+    /* nothing to encrypt, only a tag */
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, NULL, 0, NULL, 0, cipher), true);
+    u_assert_int_eq(btc_chacha20poly1305_decrypt(key, nonce, NULL, 0, cipher, 16, NULL), true);
+
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(NULL, nonce, NULL, 0, plain, 3, cipher), false);
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, NULL, NULL, 0, plain, 3, cipher), false);
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, NULL, 1, plain, 3, cipher), false);
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, NULL, 0, NULL, 3, cipher), false);
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, NULL, 0, plain, 3, NULL), false);
+#if SIZE_MAX > UINT32_MAX
+    /* the counter would start again. Nothing is read or written */
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, NULL, 0, plain, (size_t)0xffffffff * 64 + 1, cipher), false);
+#endif
+
+    u_assert_int_eq(btc_chacha20poly1305_encrypt(key, nonce, NULL, 0, plain, 3, cipher), true);
+    u_assert_int_eq(btc_chacha20poly1305_decrypt(key, nonce, NULL, 0, cipher, 19, result), true);
+    u_assert_mem_eq(result, plain, 3);
+    u_assert_int_eq(is_refused(NULL, nonce, NULL, 0, cipher, 19), true);
+    u_assert_int_eq(is_refused(key, NULL, NULL, 0, cipher, 19), true);
+    u_assert_int_eq(is_refused(key, nonce, NULL, 1, cipher, 19), true);
+    u_assert_int_eq(is_refused(key, nonce, NULL, 0, NULL, 19), true);
+    u_assert_int_eq(btc_chacha20poly1305_decrypt(key, nonce, NULL, 0, cipher, 19, NULL), false);
+}
