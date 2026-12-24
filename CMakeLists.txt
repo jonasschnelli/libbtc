@@ -383,7 +383,6 @@ IF(WITH_TOOLS)
     LIBBTC_ADD_TOOL(bitcointool btc
         tools/bitcointool.c
         tools/bitcointool_help.c
-        tools/commontools.c
     )
 ENDIF()
 
@@ -416,7 +415,6 @@ ENDIF()
 
 IF(USE_TESTS)
     LIBBTC_ADD_UNIT_TESTS(tests btc
-        tools/commontools.c
         test/alloc_count.c
         test/address_tests.c
         test/base58check_tests.c
@@ -435,7 +433,6 @@ IF(USE_TESTS)
         test/serialize_tests.c
         test/sha2_tests.c
         test/taproot_tests.c
-        test/tool_tests.c
         test/tx_tests.c
         test/txbuilder_tests.c
         test/unittester.c

@@ -32,7 +32,7 @@ Three rules keep the parts independent:
 
 1. **The core knows nothing about the other two.** Nothing in `src/` includes a header of `btc_net` or `btc_wallet`, or has `#ifdef WITH_NET`. The core contains exactly the same code, whether the other two are built or not. It can even be built and tested if the directories `net/` and `wallet/` are deleted, and CI does that.
 2. **`btc_net` and `btc_wallet` don't know each other.** An application connects them: the network client calls a callback for every transaction, and the wallet offers a function that fits.
-3. **The example tools use only the public API.** Code that is shared by the tools and the tests, but isn't useful in a library, is in `tools/commontools.c`. It is compiled into the programs.
+3. **The example tools use only the public API.** So they also show how to use it.
 
 ### Directories
 
@@ -349,7 +349,7 @@ These changes break the API or the build of an application. They are collected f
 |---|---|
 | A plain `cmake` build contained networking and wallet | Add `-DWITH_NET=ON -DWITH_WALLET=ON` |
 | `-lbtc` for everything | `-lbtc_net` and `-lbtc_wallet` in front of `-lbtc` |
-| `<btc/tool.h>` (`gen_privatekey`, `hd_derive`, ...) | Not part of the library any more. These were helpers for `bitcointool`, one of them printed to stdout. Use `ecc_key.h` and `bip32.h`, [commontools.c](../tools/commontools.c) shows how |
+| `<btc/tool.h>` (`gen_privatekey`, `hd_derive`, ...) | Not part of the library any more. These were helpers for `bitcointool`, one of them printed to stdout. Use `ecc_key.h`, `address.h` and `bip32.h`, [bitcointool.c](../tools/bitcointool.c) shows how |
 | `safe_malloc` | `btc_malloc`, which can use a custom allocator |
 | `btc_file_commit`, `btc_get_default_datadir`, `btc_btree_tdestroy`, `btc_cheap_random_bytes`, `deser_varlen_file`, `deser_varlen_from_file`, `BTC_VARLEN_MAX_SIZE` | Not part of the library any more. Only the other two libraries used them, and have their own now. `btc_random_bytes` and `deser_varlen` remain |
 | `<btc/aes256_cbc.h>`, `<btc/ctaes.h>` | Removed. No part of the library used AES, and CBC doesn't protect data against changes. Use [ctaes](https://github.com/bitcoin-core/ctaes) or libsodium |

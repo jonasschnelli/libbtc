@@ -163,6 +163,38 @@ void test_address_scripts(void)
 }
 
 /* the same results as the older functions, which have one name per type */
+/* from the text of a private key to the addresses */
+void test_address_private_key(void)
+{
+    static const struct {
+        const char* pubkey;
+        const char* addresses[4];
+    } tests[] = {
+        {"02fcba7ecf41bc7e1be4ee122d9d22e3333671eb0a3a87b5cdf099d59874e1940f",
+         {"1Nro9WkpaKm9axmcfPVp79dAJU1Gx7VmMZ", "3Jb8Sd36aKa4G5SeVwwFderVskb3tCbmY6", "bc1qalzchqutx9f3wjln69nhkusnx5aymn8a7dl97t",
+          "bc1pe5azhzynljfqvxdjx32988jqdmt3va6k5lzfejasewrlat5hewtsn3f7aa"}},
+        /* the first internal key of BIP86 */
+        {"03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115",
+         {NULL, NULL, NULL, "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"}}};
+    btc_key key;
+    btc_pubkey pubkey;
+    char hex[2 * BTC_ECKEY_COMPRESSED_LENGTH + 1], address[BTC_ADDRESS_MAX_SIZE];
+    size_t size = sizeof(hex);
+    u_assert_int_eq(btc_privkey_decode_wif("KxDQjJwvLdNNGhsipGgmceWaPjRndZuaQB9B2tgdHsw5sQ8Rtqje", &btc_chainparams_main, &key), true);
+    btc_pubkey_init(&pubkey);
+    u_assert_int_eq(btc_pubkey_from_key(&key, &pubkey), true);
+    u_assert_int_eq(btc_pubkey_get_hex(&pubkey, hex, &size), true);
+    u_assert_str_eq(hex, tests[0].pubkey);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        pubkey = pubkey_from_hex(tests[i].pubkey);
+        for (int type = BTC_ADDRESS_P2PKH; type <= BTC_ADDRESS_P2TR; type++) {
+            u_assert_int_eq(btc_address_from_pubkey(&pubkey, (btc_address_type)type, &btc_chainparams_main, address, sizeof(address)), BTC_OK);
+            if (tests[i].addresses[type])
+                u_assert_str_eq(address, tests[i].addresses[type]);
+        }
+    }
+}
+
 void test_address_random_keys(void)
 {
     static bool (*const functions[])(const btc_pubkey*, const btc_chainparams*, char*) = {btc_pubkey_getaddr_p2pkh, btc_pubkey_getaddr_p2sh_p2wpkh, btc_pubkey_getaddr_p2wpkh, btc_pubkey_getaddr_p2tr};

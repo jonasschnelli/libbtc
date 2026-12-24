@@ -25,7 +25,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../tools/commontools.h"
 #include "utest.h"
 
 static cstring* cstr_from_hex(const char* hex)
@@ -285,17 +284,20 @@ void test_sec_bip32(void)
     u_assert_int_eq(btc_hdnode_private_ckd(&node, 0), false);
 
     /* the range is one level deeper than what is possible */
-    char ext[200], ext2[200], step[200];
-    u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, ext, sizeof(ext)), true);
-    u_assert_int_eq(hd_derive(&btc_chainparams_main, ext, "m/0", ext2, sizeof(ext2)), false);
-    u_assert_int_eq(hd_derive(&btc_chainparams_main, ext, "m/", ext2, sizeof(ext2)), true);
-    u_assert_str_eq(ext, ext2);
+    char ext[200], ext2[200];
+    btc_hdnode step;
+    u_assert_int_eq(btc_hdnode_derive(&node, "m/0", &node2), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_hdnode_derive(&node, "m/", &node2), BTC_OK);
+    u_assert_mem_eq(&node, &node2, sizeof(node));
 
     /* deriving in two steps keeps depth, fingerprint and child number */
-    u_assert_int_eq(btc_hdnode_serialize_private(&master, &btc_chainparams_main, ext, sizeof(ext)), true);
-    u_assert_int_eq(hd_derive(&btc_chainparams_main, ext, "m/1/2'", ext2, sizeof(ext2)), true);
-    u_assert_int_eq(hd_derive(&btc_chainparams_main, ext, "m/1", step, sizeof(step)), true);
-    u_assert_int_eq(hd_derive(&btc_chainparams_main, step, "m/2'", ext, sizeof(ext)), true);
+    u_assert_int_eq(btc_hdnode_derive(&master, "m/1/2'", &node2), BTC_OK);
+    u_assert_int_eq(btc_hdnode_derive(&master, "m/1", &step), BTC_OK);
+    u_assert_int_eq(btc_hdnode_serialize_private(&step, &btc_chainparams_main, ext, sizeof(ext)), true);
+    u_assert_int_eq(btc_hdnode_deserialize(ext, &btc_chainparams_main, &step), true);
+    u_assert_int_eq(btc_hdnode_derive(&step, "m/2'", &step), BTC_OK);
+    u_assert_int_eq(btc_hdnode_serialize_private(&step, &btc_chainparams_main, ext, sizeof(ext)), true);
+    u_assert_int_eq(btc_hdnode_serialize_private(&node2, &btc_chainparams_main, ext2, sizeof(ext2)), true);
     u_assert_str_eq(ext, ext2);
 
     /* too small buffers */
@@ -381,15 +383,13 @@ void test_sec_random_failure(void)
 {
     const btc_rnd_mapper failing = {rnd_fail_init, rnd_fail_bytes};
     btc_key key;
-    char wif[100] = {0}, hex[65] = {0}, ext[200] = {0};
+    btc_hdnode node;
 
     btc_rnd_set_mapper(failing);
     btc_privkey_init(&key);
     u_assert_int_eq(btc_privkey_gen(&key), false);
     u_assert_int_eq(btc_privkey_is_valid(&key), false);
-    u_assert_int_eq(gen_privatekey(&btc_chainparams_main, wif, sizeof(wif), hex), false);
-    u_assert_str_eq(hex, "");
-    u_assert_int_eq(hd_gen_master(&btc_chainparams_main, ext, sizeof(ext)), false);
+    u_assert_int_eq(btc_hdnode_generate(&node), BTC_ERR_RANDOM);
     btc_rnd_set_mapper_default();
     u_assert_int_eq(btc_privkey_gen(&key), true);
 }

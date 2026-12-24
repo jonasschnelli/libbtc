@@ -17,7 +17,7 @@
 #include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/utils.h>
-#include "../tools/commontools.h"
+
 #include "alloc_count.h"
 #include "utest.h"
 
@@ -1118,12 +1118,8 @@ void test_script_parse(void)
     btc_tx_free(tx);
 
     // op_return test
-    size_t masterkeysize = 200;
-    char masterkey[masterkeysize];
-    u_assert_int_eq(hd_gen_master(&btc_chainparams_main, masterkey, masterkeysize), true);
-
     btc_hdnode node;
-    u_assert_int_eq(btc_hdnode_deserialize(masterkey, &btc_chainparams_main, &node), true);
+    u_assert_int_eq(btc_hdnode_generate(&node), BTC_OK);
 
     uint256 rev_code;
     uint256 sig_hash;

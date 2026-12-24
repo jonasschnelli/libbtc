@@ -330,6 +330,22 @@ void test_hdnode_derive(void)
         }
     }
 
+    /* one level with the text before and after it */
+    static const struct {
+        const char* path;
+        const char* expected;
+    } children[] = {
+        {"m/", "xprv9s21ZrQH143K2JF8RafpqtKiTbsbaxEeUaMnNHsm5o6wCW3z8ySyH4UxFVSfZ8n7ESu7fgir8imbZKLYVBxFPND1pniTZ81vKfd45EHKX73"},
+        {"m/1", "xprv9tzRNW1ZnrURGVu66TgodMCdZfYms8dVapp4q24RswKY7hChXwrdnbyEFpfz26yVJh5h4zgBWiJ2nD8Qj3oGjjVNtyTFZFUrWQiYwwAfYdg"},
+        {"m/1'", "xprv9tzRNW1i8X1PSWBU8w1T7f8xCejSahmGsBLXi2XUqJPF7gLpn99mnuUK9jUKUP9hZbi5bbMCcHKi7MceLJ2ya3ArinuB3rDgcUnSzks1iWk"}};
+    for (size_t i = 0; i < sizeof(children) / sizeof(children[0]); i++) {
+        char text[112];
+        u_assert_int_eq(btc_hdnode_deserialize(children[0].expected, &btc_chainparams_main, &parent), true);
+        u_assert_int_eq(btc_hdnode_derive(&parent, children[i].path, &node), BTC_OK);
+        u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, text, sizeof(text)), true);
+        u_assert_str_eq(text, children[i].expected);
+    }
+
     /* the same node for both */
     u_assert_int_eq(btc_hdnode_derive(&master, "m/1/2", &expected), BTC_OK);
     node = master;
