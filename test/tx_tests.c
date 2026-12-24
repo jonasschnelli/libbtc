@@ -1836,3 +1836,69 @@ void test_tx_hex(void)
     u_assert_int_eq(btc_txid_to_hex(txid, hex, 0), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_txid_to_hex(NULL, hex, sizeof(hex)), BTC_ERR_INVALID_ARGUMENT);
 }
+
+void test_tx_weight(void)
+{
+    /* the same transactions as in test_tx_hex, with the numbers of decoderawtransaction in Bitcoin Core */
+    static const struct {
+        const char* hex;
+        const char* wtxid;
+        size_t weight, vsize;
+    } tests[] = {
+        {"01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000",
+         "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b", 816, 204},
+        {"01000000000101db6b1b20aa0fd7b23880be2ecbd4a98130974cf4748fb66092ac4d3ceb1a5477010000001716001479091972186c449eb1ded22b78e40d009bdf0089feffffff02b8b4eb0b000000001976a914a457b684d7f0d539a46a45bbc043f35b59d0d96388ac0008af2f000000001976a914fd270b1ee6abcaea97fea7ad0402e8bd8ad6d77c88ac02473044022047ac8e878352d3ebbde1c94ce3a10d057c24175747116f8288e5d794d12d482f0220217f36a485cae903c713331d877c1f64677e3622ad4010726870540656fe9dcb012103ad1d8e89212f0b92c74d23bb710c00662ad1470198ac48c43f7d6f93a2a2687392040000",
+         "680f483b2bf6c5dcbf111e69e885ba248a41a5e92070cfb0afec3cfc49a9fabb", 677, 170}};
+    btc_tx* tx;
+    uint256 hash;
+    char hex[BTC_TXID_HEX_SIZE];
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        u_assert_int_eq(btc_tx_from_hex(tests[i].hex, &tx), BTC_OK);
+        btc_tx_witness_hash(tx, hash);
+        u_assert_int_eq(btc_txid_to_hex(hash, hex, sizeof(hex)), BTC_OK);
+        u_assert_str_eq(hex, tests[i].wtxid);
+        u_assert_int_eq(btc_tx_get_weight(tx), tests[i].weight);
+        u_assert_int_eq(btc_tx_get_vsize(tx), tests[i].vsize);
+        btc_tx_free(tx);
+    }
+
+    /* the lengths where a CompactSize gets larger, for scripts, the witness, and the number of outputs */
+    static const size_t lens[] = {0, 1, 252, 253, 254, 65535, 65536, 70000};
+    cstring* with = cstr_new_sz(1024);
+    cstring* without = cstr_new_sz(1024);
+    for (size_t i = 0; i < sizeof(lens) / sizeof(lens[0]); i++) {
+        for (int kind = 0; kind < 4; kind++) {
+            tx = btc_tx_new();
+            btc_tx_in* tx_in = btc_tx_in_new();
+            vector_add(tx->vin, tx_in);
+            vector_add(tx->vin, btc_tx_in_new());
+            cstring* data = cstr_new_sz(0);
+            u_assert_int_eq(cstr_resize(data, lens[i]), true);
+            memset(data->str, 0, lens[i]);
+            if (kind == 0) {
+                cstr_free(tx_in->script_sig, true);
+                tx_in->script_sig = data;
+            } else if (kind == 1) {
+                btc_tx_out* tx_out = btc_tx_out_new();
+                cstr_free(tx_out->script_pubkey, true);
+                tx_out->script_pubkey = data;
+                vector_add(tx->vout, tx_out);
+            } else {
+                vector_add(tx_in->witness_stack, data);
+                for (size_t j = 0; kind == 3 && j < lens[i]; j++) {
+                    vector_add(tx->vout, btc_tx_out_new());
+                    vector_add(tx_in->witness_stack, cstr_new_sz(0));
+                }
+            }
+            cstr_resize(with, 0);
+            cstr_resize(without, 0);
+            btc_tx_serialize(with, tx, true);
+            btc_tx_serialize(without, tx, false);
+            u_assert_int_eq(btc_tx_get_weight(tx) == 3 * without->len + with->len, true);
+            u_assert_int_eq(btc_tx_get_vsize(tx) == (3 * without->len + with->len + 3) / 4, true);
+            btc_tx_free(tx);
+        }
+    }
+    cstr_free(with, true);
+    cstr_free(without, true);
+}

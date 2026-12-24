@@ -91,6 +91,15 @@ LIBBTC_API void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witnes
 //! the txid: the double SHA256 of the transaction without the witnesses, in the byte order of the network
 LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
 
+//! the wtxid (BIP141): the same with the witnesses. Without a witness, it's equal to the txid
+LIBBTC_API void btc_tx_witness_hash(const btc_tx* tx, uint256 hash_out);
+
+//! the weight (BIP141): 4 for each byte, but only 1 for the bytes of the witnesses
+LIBBTC_API size_t btc_tx_get_weight(const btc_tx* tx);
+
+//! the virtual size: a quarter of the weight, rounded up. Fee rates are per virtual byte
+LIBBTC_API size_t btc_tx_get_vsize(const btc_tx* tx);
+
 //! parse a transaction, with or without witnesses. Free tx_out with btc_tx_free, it is NULL after an error
 //! BTC_ERR_INVALID_DATA: not hexadecimal, not a transaction, or there is something behind it
 LIBBTC_API btc_error btc_tx_from_hex(const char* hex, btc_tx** tx_out);

@@ -373,13 +373,68 @@ void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness)
     ser_u32(s, tx->locktime);
 }
 
-void btc_tx_hash(const btc_tx* tx, uint256 hashout)
+static void hash_tx(const btc_tx* tx, bool allow_witness, uint256 hash_out)
 {
     cstring* txser = cstr_new_sz(1024);
-    btc_tx_serialize(txser, tx, false);
+    btc_tx_serialize(txser, tx, allow_witness);
 
-    btc_hash((const uint8_t*)txser->str, txser->len, hashout);
+    btc_hash((const uint8_t*)txser->str, txser->len, hash_out);
     cstr_free(txser, true);
+}
+
+void btc_tx_hash(const btc_tx* tx, uint256 hashout)
+{
+    hash_tx(tx, false, hashout);
+}
+
+void btc_tx_witness_hash(const btc_tx* tx, uint256 hash_out)
+{
+    hash_tx(tx, true, hash_out);
+}
+
+/* the size of a CompactSize, see ser_varlen */
+static size_t varlen_size(size_t len)
+{
+    return len < 253 ? 1 : (len < 0x10000 ? 3 : 5);
+}
+
+/* the size of a string together with its length, see ser_varstr */
+static size_t varstr_size(const cstring* s)
+{
+    const size_t len = s ? s->len : 0;
+    return varlen_size(len) + len;
+}
+
+size_t btc_tx_get_weight(const btc_tx* tx)
+{
+    const size_t inputs = tx->vin ? tx->vin->len : 0, outputs = tx->vout ? tx->vout->len : 0;
+    size_t base = 4 + varlen_size(inputs) + varlen_size(outputs) + 4; /* version and lock time */
+    size_t witness = 0;
+
+    for (size_t i = 0; i < inputs; i++) {
+        const btc_tx_in* tx_in = vector_idx(tx->vin, i);
+        base += 32 + 4 + varstr_size(tx_in->script_sig) + 4; /* outpoint and sequence */
+    }
+    for (size_t i = 0; i < outputs; i++) {
+        const btc_tx_out* tx_out = vector_idx(tx->vout, i);
+        base += 8 + varstr_size(tx_out->script_pubkey);
+    }
+    if (btc_tx_has_witness(tx)) {
+        witness = 2; /* marker and flag */
+        for (size_t i = 0; i < inputs; i++) {
+            const vector* stack = ((const btc_tx_in*)vector_idx(tx->vin, i))->witness_stack;
+            const size_t items = stack ? stack->len : 0;
+            witness += varlen_size(items);
+            for (size_t j = 0; j < items; j++)
+                witness += varstr_size(vector_idx(stack, j));
+        }
+    }
+    return 4 * base + witness;
+}
+
+size_t btc_tx_get_vsize(const btc_tx* tx)
+{
+    return (btc_tx_get_weight(tx) + 3) / 4;
 }
 
 btc_error btc_tx_from_hex(const char* hex, btc_tx** tx_out)

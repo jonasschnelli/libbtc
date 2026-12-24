@@ -507,6 +507,16 @@ static void test_tx(const uint8_t* data, size_t size, bool allow_witness)
     btc_tx_serialize(s, copy, allow_witness);
     FUZZ_CHECK(s->len == consumed && memcmp(s->str, data, consumed) == 0);
 
+    /* the size, without serializing the transaction. s has the witnesses, if there are any */
+    btc_hash((const uint8_t*)s->str, s->len, hash);
+    btc_tx_witness_hash(tx, txid);
+    FUZZ_CHECK(memcmp(txid, hash, sizeof(txid)) == 0);
+    const size_t total_size = s->len;
+    cstr_resize(s, 0);
+    btc_tx_serialize(s, tx, false);
+    FUZZ_CHECK(btc_tx_get_weight(tx) == 3 * s->len + total_size);
+    FUZZ_CHECK(4 * btc_tx_get_vsize(tx) >= 3 * s->len + total_size && 4 * btc_tx_get_vsize(tx) < 3 * s->len + total_size + 4);
+
     /* the txid doesn't include the witness */
     cstr_resize(s, 0);
     btc_tx_serialize(s, tx, false);

@@ -24,8 +24,8 @@ Features
 * ECDSA signing and verification, including recoverable signatures, with libsecp256k1
 * Schnorr signatures and x-only public keys (BIP340), tagged hashes, key tweaking, script trees and control blocks for Taproot (BIP341)
 * BIP32 hierarchical deterministic keys
-* Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. Paying to all types, including Taproot (Bech32 and Bech32m)
-* Transactions: create, parse, serialize, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
+* Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. All types, including P2WSH and future versions of SegWit (Bech32 and Bech32m), from and to an output script
+* Transactions: create, parse, serialize, get the weight and the virtual size, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
@@ -44,8 +44,8 @@ A complete library for the same purpose would also have these parts. The list co
 | Multiple signers | MuSig2 (BIP327) |
 | Keys and backups | Seed words (BIP39), derived entropy (BIP85), encrypted keys (BIP38), WIF of uncompressed keys (refused on purpose) |
 | Signed messages | "Bitcoin Signed Message" |
-| Addresses and scripts | Address from a script, functions for P2WSH addresses, recognizing `OP_RETURN` and P2A outputs |
-| Transactions | `wtxid`, weight and virtual size, a cache for `btc_tx_sighash` when the application signs SegWit scripts of many inputs (`btc_tx_sign_input_prevouts` has one) |
+| Addresses and scripts | A function that builds the script of a P2WSH output, recognizing `OP_RETURN` and P2A outputs |
+| Transactions | A cache for `btc_tx_sighash` when the application signs SegWit scripts of many inputs (`btc_tx_sign_input_prevouts` has one) |
 | Blocks | Merkle root and merkle proofs, checking the proof of work, compact block filters (BIP158) |
 | Cryptography | ECDH, PBKDF2, scrypt, HKDF, ChaCha20-Poly1305, SipHash |
 | Network formats | Encrypted transport (BIP324), `addrv2` (BIP155) |
