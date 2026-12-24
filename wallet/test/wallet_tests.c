@@ -717,6 +717,76 @@ void test_wallet_damaged_file(void)
     remove_files();
 }
 
+/* the wallet notices if the transactions and blocks in the file don't fit together */
+void test_wallet_damaged_content(void)
+{
+    static const struct {
+        const char* sql;
+        btc_error error;
+    } tests[] = {
+        {"UPDATE blocks SET time = 1", BTC_OK},
+        {"UPDATE txs SET raw = zeroblob(100)", BTC_ERR_INVALID_DATA},
+        {"UPDATE txs SET raw = x''", BTC_ERR_INVALID_DATA},
+        {"UPDATE txs SET raw = raw || x'00'", BTC_ERR_INVALID_DATA},
+        {"UPDATE txs SET raw = (SELECT raw FROM txs WHERE height = 2) WHERE height = 1", BTC_ERR_INVALID_DATA},
+        {"UPDATE txs SET position = -1", BTC_ERR_INVALID_DATA},
+        {"UPDATE txs SET time = 'now'", BTC_ERR_INVALID_DATA},
+        {"UPDATE txs SET height = 3 WHERE height = 2", BTC_ERR_INVALID_DATA}, /* there is no such block */
+        {"UPDATE txs SET height = 1, position = 1", BTC_ERR_INVALID_DATA},    /* two at the same place */
+        {"UPDATE outputs SET key_index = 1", BTC_ERR_INVALID_DATA},
+        {"UPDATE outputs SET key_index = 100000", BTC_ERR_INVALID_DATA},
+        {"UPDATE outputs SET key_index = -1", BTC_ERR_INVALID_DATA},
+        {"UPDATE outputs SET n = 0", BTC_ERR_INVALID_DATA}, /* this one isn't ours */
+        {"UPDATE outputs SET n = 2", BTC_ERR_INVALID_DATA},
+        {"INSERT INTO outputs (txid, n, value, key_index) SELECT txid, 5, 1, 0 FROM outputs", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM blocks", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM blocks WHERE height = 1", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM blocks WHERE height = 2", BTC_ERR_INVALID_DATA},
+    };
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(4, free_block);
+    uint256 txid;
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 1), true);
+    for (uint32_t height = 1; height <= 2; height++) { /* one that receives, and one that spends */
+        test_block* block = new_block(vector_idx(chain, height - 1));
+        btc_tx* tx = add_tx(block);
+        if (height == 1) {
+            add_foreign_input(tx);
+            pay_to_others(tx, 3);
+            pay_to_key(tx, 0, 5);
+            btc_tx_hash(tx, txid);
+        } else {
+            add_input(tx, txid, 1);
+            pay_to_others(tx, 4);
+        }
+        vector_add(chain, block);
+        u_assert_int_eq(add_block(wallet, height, block), BTC_OK);
+    }
+    btc_wallet_close(wallet);
+    vector_free(chain, true);
+    u_assert_int_eq(copy_file(WALLET_FILE, COPY_FILE), true);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        u_assert_int_eq(copy_file(COPY_FILE, WALLET_FILE), true);
+        u_assert_int_eq(change_file(tests[i].sql), true);
+        const btc_error error = open_error(&btc_chainparams_main);
+        if (error != tests[i].error)
+            printf("%s\n", tests[i].sql);
+        u_assert_int_eq(error, tests[i].error);
+    }
+
+    /* the value and what has spent an output are calculated from the transactions */
+    u_assert_int_eq(copy_file(COPY_FILE, WALLET_FILE), true);
+    u_assert_int_eq(change_file("UPDATE outputs SET value = 1000, spent_by = NULL"), true);
+    btc_wallet_output* outputs;
+    size_t count;
+    u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_outputs(wallet, true, &outputs, &count), BTC_OK);
+    u_assert_int_eq(count == 1 && outputs[0].value == 5 && outputs[0].spent, true);
+    btc_free(outputs);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
 /* =================================== */
 /* ADDRESSES */
 /* =================================== */
@@ -1186,6 +1256,29 @@ void test_wallet_invalid_blocks(void)
     vector_resize(block2->txs, 1); /* frees the transaction of block1 */
     block1->txs->len = 1;
     u_assert_int_eq(available(wallet) == 5, true);
+
+    /* the same input twice, and a payment that is only in the lookup window because of this block */
+    test_block* block3 = new_block(block1);
+    tx = add_tx(block3);
+    add_input(tx, txid, 0);
+    add_input(tx, txid, 0);
+    pay_to_key(tx, BTC_WALLET_LOOKUP_WINDOW, 1);
+    u_assert_int_eq(add_block(wallet, 11, block3), BTC_ERR_INVALID_DATA);
+    free_block(block3);
+    block3 = new_block(block1);
+    tx = add_tx(block3);
+    add_foreign_input(tx);
+    pay_to_key(tx, BTC_WALLET_LOOKUP_WINDOW + 20, 3);
+    u_assert_int_eq(add_block(wallet, 11, block3), BTC_OK);
+    free_block(block3);
+    u_assert_int_eq(available(wallet) == 5, true); /* the refused block has changed nothing */
+    uint32_t undone;
+    vector* chain = vector_new(12, NULL);
+    for (int i = 0; i < 12; i++)
+        vector_add(chain, i == 11 ? block2 : block1);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 11, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 1);
+    vector_free(chain, true);
 
     /* the wallet still works, and none of the keys counts as used */
     u_assert_int_eq(add_block(wallet, 11, block2), BTC_OK);

@@ -9,7 +9,9 @@ LIBBTC_ADD_LIBRARY(btc_wallet
     REQUIRES "libbtc"
     LIBS_PRIVATE "-lsqlite3"
     HEADERS include/btc/wallet.h
-    SOURCES src/wallet.c
+    SOURCES
+        src/store_sqlite.c
+        src/wallet.c
 )
 TARGET_INCLUDE_DIRECTORIES(btc_wallet PRIVATE
     ${SQLITE3_INCLUDE_DIR}
