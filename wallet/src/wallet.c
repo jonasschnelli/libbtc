@@ -11,6 +11,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -272,13 +273,17 @@ static btc_error derive_keys(btc_wallet* wallet)
     return BTC_OK;
 }
 
-/* the key that an output pays to */
-static bool find_key_of_output(const btc_wallet* wallet, const btc_tx_out* out, uint32_t* index_out)
+/* the key that the script of an output pays to */
+static bool find_key_of_script(const btc_wallet* wallet, const cstring* script, uint32_t* index_out)
 {
     /* P2WPKH: version 0 and 20 bytes */
-    const cstring* script = out->script_pubkey;
     return script && script->len == 2 + sizeof(uint160) && script->str[0] == OP_0 && script->str[1] == sizeof(uint160) &&
            find_key(wallet, (const uint8_t*)script->str + 2, index_out);
+}
+
+static bool find_key_of_output(const btc_wallet* wallet, const btc_tx_out* out, uint32_t* index_out)
+{
+    return find_key_of_script(wallet, out->script_pubkey, index_out);
 }
 
 static btc_error get_address(const btc_wallet* wallet, uint32_t index, char* address_out, size_t address_size)
@@ -371,11 +376,16 @@ static bool is_mainnet(const btc_chainparams* chain)
     return memcmp(chain->genesisblockhash, btc_chainparams_main.genesisblockhash, BTC_HASH_LENGTH) == 0;
 }
 
+static const char* get_account_path(const btc_chainparams* chain)
+{
+    return is_mainnet(chain) ? "m/84h/0h/0h" : "m/84h/1h/0h";
+}
+
 /* The account m/84h/0h/0h, or m/84h/1h/0h on test networks. Its public key is enough for all addresses, but not for
    spending. It is in the file, so the wallet only needs the password for the private keys */
 static btc_error derive_account(const btc_wallet* wallet, const btc_hdnode* master, btc_hdnode* account_out)
 {
-    return btc_hdnode_derive(master, is_mainnet(wallet->chain) ? "m/84h/0h/0h" : "m/84h/1h/0h", account_out);
+    return btc_hdnode_derive(master, get_account_path(wallet->chain), account_out);
 }
 
 static btc_error store_account(btc_wallet* wallet, const btc_hdnode* master)
@@ -814,6 +824,17 @@ btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* address_out, size
     return error;
 }
 
+/* everything except for the amount, which is 0 */
+static btc_error describe_address(const btc_wallet* wallet, uint32_t index, btc_wallet_address* address_out)
+{
+    memset(address_out, 0, sizeof(*address_out));
+    address_out->index = index;
+    address_out->type = BTC_ADDRESS_P2WPKH;
+    address_out->given_out = index < wallet->next_index;
+    snprintf(address_out->path, sizeof(address_out->path), "%s/0/%" PRIu32, get_account_path(wallet->chain), index);
+    return get_address(wallet, index, address_out->address, sizeof(address_out->address));
+}
+
 btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addresses_out, size_t* count_out)
 {
     if (!wallet || !addresses_out || !count_out)
@@ -825,10 +846,8 @@ btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addr
 
     btc_error error = BTC_OK;
     btc_wallet_address* list = btc_calloc(wallet->next_index, sizeof(*list));
-    for (uint32_t i = 0; i < wallet->next_index && !error; i++) {
-        list[i].index = i;
-        error = get_address(wallet, i, list[i].address, sizeof(list[i].address));
-    }
+    for (uint32_t i = 0; i < wallet->next_index && !error; i++)
+        error = describe_address(wallet, i, &list[i]);
     if (!error) {
         sqlite3_stmt* statement = prepare(wallet, "SELECT key_index, sum(value) FROM outputs GROUP BY key_index");
         while (next_row(statement)) {
@@ -845,6 +864,38 @@ btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addr
     *addresses_out = list;
     *count_out = wallet->next_index;
     return BTC_OK;
+}
+
+btc_error btc_wallet_find_address(btc_wallet* wallet, const char* address, btc_wallet_address* address_out)
+{
+    if (!address_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    memset(address_out, 0, sizeof(*address_out));
+    if (!wallet || !address)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    /* compare the scripts, because the same address can also be written in capital letters */
+    uint32_t index;
+    cstring* script = cstr_new_sz(64);
+    btc_error error = btc_address_to_script(address, wallet->chain, script);
+    if (!error && !find_key_of_script(wallet, script, &index))
+        error = BTC_ERR_NOT_FOUND;
+    cstr_free(script, true);
+    if (error)
+        return error;
+
+    btc_wallet_address found;
+    error = describe_address(wallet, index, &found);
+    if (error)
+        return error;
+    sqlite3_stmt* statement = prepare(wallet, "SELECT sum(value) FROM outputs WHERE key_index = ?");
+    sqlite3_bind_int64(statement, 1, index);
+    if (next_row(statement))
+        found.received = sqlite3_column_int64(statement, 0); /* 0 if there are none */
+    error = finish_statement(wallet, statement);
+    if (!error)
+        *address_out = found;
+    return error;
 }
 
 /* =================================== */

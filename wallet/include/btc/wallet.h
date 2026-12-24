@@ -90,7 +90,8 @@ LIBBTC_API bool btc_wallet_is_encrypted(const btc_wallet* wallet);
 //! - BTC_ERR_INVALID_DATA: the addresses of the wallet don't belong to this key. DON'T USE THEM, somebody has changed
 //!   the file. Also if the file is damaged, or if a memory mapper returns NULL
 //!
-//! After an error, master_out only contains zeros
+//! After an error, master_out only contains zeros. After a success, all addresses of this open wallet belong to the master
+//! key, the old ones and the next ones: they aren't in the file, the wallet calculates them from the public key
 LIBBTC_API btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, btc_hdnode* master_out);
 
 /* =================================== */
@@ -101,14 +102,29 @@ LIBBTC_API btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* p
 //! returned twice. address_size: BTC_ADDRESS_MAX_SIZE is always enough
 LIBBTC_API btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* address_out, size_t address_size);
 
+/* enough for every path of an address, with the 0 at the end */
+#define BTC_WALLET_PATH_MAX_SIZE 32
+
 typedef struct btc_wallet_address_ {
     uint32_t index; /* the last number of the path */
     char address[BTC_ADDRESS_MAX_SIZE];
-    int64_t received; /* in total, including what was spent */
+    btc_address_type type;               /* always BTC_ADDRESS_P2WPKH for now */
+    char path[BTC_WALLET_PATH_MAX_SIZE]; /* from the master key, like m/84h/0h/0h/0/5 */
+    bool given_out;                      /* false: btc_wallet_get_new_address hasn't returned it yet */
+    int64_t received;                    /* in total, including what was spent */
 } btc_wallet_address;
 
 //! all addresses that were given out, starting with the first one. Free the list with btc_free. It is NULL if it is empty
 LIBBTC_API btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addresses_out, size_t* count_out);
+
+//! Does this address belong to the wallet? It also finds the next BTC_WALLET_LOOKUP_WINDOW ones, see given_out: another
+//! copy of the file could have returned them. To be sure that nobody has changed the file, also call
+//! btc_wallet_get_master_key with the password.
+//! - BTC_ERR_NOT_FOUND: it isn't one of these addresses
+//! - BTC_ERR_INVALID_ADDRESS, BTC_ERR_WRONG_NETWORK
+//!
+//! After an error, address_out only contains zeros
+LIBBTC_API btc_error btc_wallet_find_address(btc_wallet* wallet, const char* address, btc_wallet_address* address_out);
 
 /* =================================== */
 /* BLOCKS */

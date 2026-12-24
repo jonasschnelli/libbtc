@@ -784,6 +784,122 @@ void test_wallet_addresses(void)
     remove_files();
 }
 
+/* The address of a path, calculated from the private master key and without the code of the wallet */
+static void derive_address(const btc_chainparams* chain, const char* path, char address_out[BTC_ADDRESS_MAX_SIZE])
+{
+    btc_hdnode master, node;
+    btc_pubkey pubkey;
+    get_master(&master);
+    u_assert_int_eq(btc_hdnode_derive(&master, path, &node), BTC_OK);
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    memcpy(pubkey.pubkey, node.public_key, BTC_ECKEY_COMPRESSED_LENGTH);
+    u_assert_int_eq(btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2WPKH, chain, address_out, BTC_ADDRESS_MAX_SIZE), BTC_OK);
+}
+
+static void check_address(btc_wallet* wallet, const char* text, uint32_t index, const char* path, bool given_out, int64_t received)
+{
+    btc_wallet_address found;
+    memset(&found, 0xaa, sizeof(found));
+    u_assert_int_eq(btc_wallet_find_address(wallet, text, &found), BTC_OK);
+    u_assert_uint32_eq(found.index, index);
+    u_assert_int_eq(found.type, BTC_ADDRESS_P2WPKH);
+    u_assert_str_eq(found.path, path);
+    u_assert_int_eq(found.given_out, given_out);
+    u_assert_int_eq(found.received == received, true);
+}
+
+/* the error, or -1 if there is a result in spite of it */
+static int find_error(btc_wallet* wallet, const char* text)
+{
+    btc_wallet_address found;
+    memset(&found, 0xaa, sizeof(found));
+    const btc_error error = btc_wallet_find_address(wallet, text, &found);
+    return is_zero(&found, sizeof(found)) ? (int)error : -1;
+}
+
+void test_wallet_find_address(void)
+{
+    static const struct {
+        const btc_chainparams* chain;
+        const char* account;
+    } networks[] = {{&btc_chainparams_main, "m/84h/0h/0h/0"}, {&btc_chainparams_test, "m/84h/1h/0h/0"}, {&btc_chainparams_regtest, "m/84h/1h/0h/0"}};
+    btc_hdnode master;
+    btc_wallet* wallet;
+    btc_wallet_address* list;
+    size_t count;
+    char path[BTC_WALLET_PATH_MAX_SIZE], address[BTC_ADDRESS_MAX_SIZE], expected[BTC_ADDRESS_MAX_SIZE];
+    get_master(&master);
+    for (size_t i = 0; i < sizeof(networks) / sizeof(networks[0]); i++) {
+        remove_files();
+        u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, networks[i].chain, &master, 0, NULL, &wallet), BTC_OK);
+        for (int k = 0; k < 3; k++)
+            u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+        /* 3 are given out, and 100 more are known */
+        for (uint32_t k = 0; k <= 103; k++) {
+            snprintf(path, sizeof(path), "%s/%u", networks[i].account, (unsigned)k);
+            derive_address(networks[i].chain, path, expected);
+            if (k < 103)
+                check_address(wallet, expected, k, path, k < 3, 0);
+            else
+                u_assert_int_eq(find_error(wallet, expected), BTC_ERR_NOT_FOUND);
+        }
+        /* the list contains the same */
+        u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+        u_assert_int_eq(count, 3);
+        for (size_t k = 0; k < count; k++)
+            check_address(wallet, list[k].address, (uint32_t)k, list[k].path, true, 0);
+        u_assert_str_eq(list[2].address, address);
+        u_assert_int_eq(list[2].type, BTC_ADDRESS_P2WPKH);
+        u_assert_int_eq(list[2].given_out, true);
+        btc_free(list);
+        btc_wallet_close(wallet);
+    }
+
+    /* an address of BIP84, with payments. What another address gets doesn't count */
+    static const char* const second = "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g";
+    wallet = create_wallet();
+    test_block* block = new_block(NULL);
+    btc_tx* tx = add_tx(block);
+    add_foreign_input(tx);
+    pay_to_key(tx, 1, 5);
+    pay_to_key(tx, 1, 6);
+    pay_to_key(tx, 0, 100);
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    free_block(block);
+    check_address(wallet, second, 1, "m/84h/0h/0h/0/1", true, 11);
+    /* the same address in a QR code */
+    check_address(wallet, "BC1QNJG0JD8228AQ7EGYZACY8CYS3KNF9XVRERKF9G", 1, "m/84h/0h/0h/0/1", true, 11);
+
+    /* other ones: BIP49, BIP86 and BIP44 with the same master key, and the hash of our key as a P2PKH address */
+    u_assert_int_eq(find_error(wallet, "37VucYSaXLCAsxYyAPfbSi9eh4iEcbShgf"), BTC_ERR_NOT_FOUND);
+    u_assert_int_eq(find_error(wallet, "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"), BTC_ERR_NOT_FOUND);
+    u_assert_int_eq(find_error(wallet, "1LqBGSKuX5yYUonjxT5qGfpUsXKYYWeabA"), BTC_ERR_NOT_FOUND);
+    btc_pubkey pubkey;
+    btc_hdnode node;
+    btc_hdnode_derive(&master, "m/84h/0h/0h/0/1", &node);
+    btc_pubkey_init(&pubkey);
+    pubkey.compressed = true;
+    memcpy(pubkey.pubkey, node.public_key, BTC_ECKEY_COMPRESSED_LENGTH);
+    u_assert_int_eq(btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2PKH, &btc_chainparams_main, address, sizeof(address)), BTC_OK);
+    u_assert_int_eq(find_error(wallet, address), BTC_ERR_NOT_FOUND);
+
+    u_assert_int_eq(find_error(wallet, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl"), BTC_ERR_WRONG_NETWORK);
+    /* the last letter is wrong, both cases are mixed, or it isn't an address at all */
+    u_assert_int_eq(find_error(wallet, "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9q"), BTC_ERR_INVALID_ADDRESS);
+    u_assert_int_eq(find_error(wallet, "bc1Qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g"), BTC_ERR_INVALID_ADDRESS);
+    u_assert_int_eq(find_error(wallet, ""), BTC_ERR_INVALID_ADDRESS);
+    u_assert_int_eq(find_error(wallet, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(find_error(NULL, second), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_find_address(wallet, second, NULL), BTC_ERR_INVALID_ARGUMENT);
+    btc_wallet_close(wallet);
+
+    /* the highest index has the longest path */
+    snprintf(path, sizeof(path), "m/84h/1h/0h/0/%u", 0x7fffffffu);
+    u_assert_int_eq(strlen(path) < BTC_WALLET_PATH_MAX_SIZE, true);
+    remove_files();
+}
+
 /* =================================== */
 /* BLOCKS */
 /* =================================== */
@@ -1258,6 +1374,7 @@ void test_wallet_arguments(void)
 void test_wallet_no_leaks(void)
 {
     alloc_count_start();
+    test_wallet_find_address();
     test_wallet_receive_and_spend();
     test_wallet_invalid_blocks();
     test_wallet_reorg();
