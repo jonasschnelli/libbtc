@@ -334,12 +334,14 @@ IF(WITH_NET)
             include/btc/headersdb.h
             include/btc/headersdb_file.h
             include/btc/net.h
+            include/btc/netblock.h
             include/btc/netspv.h
             include/btc/protocol.h
             include/btc/validation.h
         SOURCES
             src/headersdb_file.c
             src/net.c
+            src/netblock.c
             src/netspv.c
             src/protocol.c
             src/validation.c
@@ -470,6 +472,7 @@ IF(USE_TESTS)
         TARGET_SOURCES(tests PRIVATE
             test/headersdb_tests.c
             test/net_tests.c
+            test/netblock_tests.c
             test/netspv_tests.c
             test/p2p_test_peer.c
             test/protocol_tests.c

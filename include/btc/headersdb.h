@@ -96,6 +96,11 @@ typedef struct btc_headers_db_interface_ {
 
     /* why load has failed, never NULL */
     const char* (*last_error)(void* db);
+
+    /* get the hash of a block in the chain of the tip. Returns false if there is no such block, or if it is
+       too old and only in memory: without a file, the database forgets old headers. Reads the file from the
+       end, so call it for single blocks and not in a loop */
+    bool (*get_hash)(void* db, uint32_t height, uint256 hash_out);
 } btc_headers_db_interface;
 
 LIBBTC_END_DECL

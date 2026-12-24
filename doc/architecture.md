@@ -152,6 +152,24 @@ target_link_libraries(app PRIVATE btc)      # or btc_net, btc_wallet
 
 The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core`, users before the libraries they use.
 
+## Downloading a single block
+
+`netblock.h` of `btc_net` gets one block, without a scan and independent of the SPV client:
+
+```c
+btc_block_fetcher* fetcher = btc_block_fetcher_new(&btc_chainparams_main, false);
+btc_node_group_add_peers_by_ip_or_seed(fetcher->nodegroup, NULL); /* random nodes */
+btc_block_fetcher_set_hash(fetcher, hash);
+if (btc_block_fetcher_run(fetcher) == BTC_FETCH_OK)
+    printf("%u transactions\n", (unsigned int)fetcher->block->txs->len);
+btc_block_fetcher_free(fetcher);
+```
+
+* The hash proves that the block is the right one. The transactions are compared with the merkle root, and the witnesses with the commitment in the coinbase transaction.
+* The hash has to come from a source you trust, for example from the headers of the SPV client: `headers_db->get_hash` returns the hash at a height.
+* On mainnet, a height up to the last checkpoint is enough (`btc_find_checkpoints` and `btc_block_fetcher_set_height`). At most 20,160 headers, from one checkpoint to the next, prove which block it is.
+* `btc_block_fetcher_run` returns after the download. An application that has its own event loop can't use it yet.
+
 ## Taproot
 
 libbtc can create Taproot addresses and spend from them, with the key or with a script. The application writes the scripts itself. libbtc doesn't execute them, so it can't tell whether a signature is enough to spend an output.
@@ -288,7 +306,7 @@ These changes only concern `libbtc_net`:
 | `btc_node_missbehave` only disconnected the node | It also connects to another one if necessary |
 | The SPV client reported a transaction as soon as it arrived | Only after the complete block was checked. The new callback `block_connected` is called before |
 | `bitcoin-spv` and the SPV client printed blocks to stdout | Only `bitcoin-spv` does. The library writes nothing except for the log |
-| `<btc/headersdb_file.h>` contained the functions of the database | Only `btc_headers_db_interface_file`. The interface in `headersdb.h` has changed, the file format hasn't |
+| `<btc/headersdb_file.h>` contained the functions of the database | Only `btc_headers_db_interface_file`. The interface in `headersdb.h` has changed (a backend of your own also needs `get_hash`), the file format hasn't |
 | Up to three times `desired_amount_connected_nodes` stayed connected | The surplus is closed as soon as enough nodes have completed the handshake. These nodes are used again if another one fails |
 | `NULLHASH`, `MSG_TYPE_MASK` | Removed |
 | `bitcoin-spv --timeout` had no effect | Removed |

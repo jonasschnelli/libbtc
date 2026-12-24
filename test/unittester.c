@@ -173,6 +173,16 @@ extern void test_spv_missed_block(void);
 extern void test_spv_block_from_the_future(void);
 extern void test_spv_reorganization(void);
 extern void test_spv_checkpoint(void);
+extern void test_block_deserialize(void);
+extern void test_block_witnesses(void);
+extern void test_block_height(void);
+extern void test_fetch_by_hash(void);
+extern void test_fetch_by_height(void);
+extern void test_fetch_wrong_headers(void);
+extern void test_fetch_not_found(void);
+extern void test_fetch_timeout(void);
+extern void test_fetch_connection(void);
+extern void test_fetch_checkpoints(void);
 extern void test_headersdb_connect(void);
 extern void test_headersdb_fork(void);
 extern void test_headersdb_pruning(void);
@@ -183,6 +193,7 @@ extern void test_headersdb_file(void);
 extern void test_headersdb_file_damaged(void);
 extern void test_headersdb_file_refused(void);
 extern void test_headersdb_file_write_error(void);
+extern void test_headersdb_get_hash(void);
 extern void test_headersdb_locator(void);
 extern void test_headersdb_memory(void);
 #endif
@@ -315,6 +326,17 @@ int main(void)
     u_run_test(test_spv_reorganization);
     u_run_test(test_spv_checkpoint);
 
+    u_run_test(test_block_deserialize);
+    u_run_test(test_block_witnesses);
+    u_run_test(test_block_height);
+    u_run_test(test_fetch_by_hash);
+    u_run_test(test_fetch_by_height);
+    u_run_test(test_fetch_wrong_headers);
+    u_run_test(test_fetch_not_found);
+    u_run_test(test_fetch_timeout);
+    u_run_test(test_fetch_connection);
+    u_run_test(test_fetch_checkpoints);
+
     u_run_test(test_headersdb_connect);
     u_run_test(test_headersdb_fork);
     u_run_test(test_headersdb_pruning);
@@ -326,6 +348,7 @@ int main(void)
     u_run_test(test_headersdb_file_damaged);
     u_run_test(test_headersdb_file_refused);
     u_run_test(test_headersdb_file_write_error);
+    u_run_test(test_headersdb_get_hash);
     u_run_test(test_headersdb_locator);
 
     u_run_test(test_protocol);

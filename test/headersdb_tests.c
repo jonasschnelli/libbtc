@@ -556,6 +556,72 @@ void test_headersdb_file(void)
     unlink(test_path);
 }
 
+/* the hash of every height, also of those that are only in the file */
+static int wrong_hashes(void* db, int count, const uint256* expected)
+{
+    int wrong = 0;
+    for (int i = 0; i < count; i++) {
+        uint256 hash;
+        wrong += !hdb->get_hash(db, (uint32_t)i, hash) || memcmp(hash, expected[i], BTC_HASH_LENGTH) != 0;
+    }
+    return wrong;
+}
+
+void test_headersdb_get_hash(void)
+{
+    static uint256 fork_hashes[TEST_HEADERS + 1];
+    btc_block_header fork[TEST_HEADERS + 1];
+    uint256 hash;
+    make_headers();
+    memcpy(fork_hashes, hashes, sizeof(hashes));
+
+    /* a fork that starts at height 100 gets longer than the first chain at the end */
+    unlink(test_path);
+    void* db = hdb->init(&btc_chainparams_regtest, false);
+    u_assert_int_eq(hdb->load(db, test_path), true);
+    memcpy(&fork[100], &headers[100], sizeof(fork[100]));
+    for (int i = 1; i < TEST_HEADERS; i++) {
+        u_assert_int_eq(connect_hdr(db, &headers[i]), BTC_HEADER_CONNECTED);
+        if (i > 100) {
+            test_next_header(&fork[i - 1], 1000, &fork[i], fork_hashes[i]);
+            u_assert_int_eq(connect_hdr(db, &fork[i]), BTC_HEADER_CONNECTED);
+        }
+    }
+    u_assert_int_eq(wrong_hashes(db, TEST_HEADERS, hashes), 0);
+    u_assert_int_eq(hdb->get_hash(db, TEST_HEADERS, hash), false);
+    u_assert_int_eq(hdb->get_hash(db, UINT32_MAX, hash), false);
+
+    /* the next header is still written at the end */
+    test_next_header(&fork[TEST_HEADERS - 1], 1000, &fork[TEST_HEADERS], fork_hashes[TEST_HEADERS]);
+    u_assert_int_eq(connect_hdr(db, &fork[TEST_HEADERS]), BTC_HEADER_CONNECTED);
+    u_assert_int_eq(wrong_hashes(db, TEST_HEADERS + 1, fork_hashes), 0);
+    u_assert_int_eq(hdb->commit(db), true);
+    hdb->free(db);
+    db = hdb->init(&btc_chainparams_regtest, false);
+    u_assert_int_eq(hdb->load(db, test_path), true);
+    u_assert_int_eq(wrong_hashes(db, TEST_HEADERS + 1, fork_hashes), 0);
+    hdb->free(db);
+    unlink(test_path);
+
+    /* only in memory, old ones are gone */
+    db = new_db_with_headers(TEST_HEADERS - 1, true);
+    u_assert_int_eq(hdb->get_hash(db, TEST_HEADERS - 144, hash), true);
+    u_assert_mem_eq(hash, hashes[TEST_HEADERS - 144], sizeof(hash));
+    u_assert_int_eq(hdb->get_hash(db, 1, hash), false);
+    u_assert_int_eq(hdb->get_hash(db, 0, hash), true);
+    hdb->free(db);
+
+    /* nothing before a checkpoint is known */
+    const btc_checkpoint* start = &btc_mainnet_checkpoint_array[1];
+    db = hdb->init(&btc_chainparams_main, true);
+    u_assert_int_eq(hdb->set_checkpoint_start(db, start), true);
+    u_assert_int_eq(hdb->get_hash(db, start->height, hash), true);
+    u_assert_mem_eq(hash, hdb->getchaintip(db)->hash, sizeof(hash));
+    u_assert_int_eq(hdb->get_hash(db, start->height - 1, hash), false);
+    u_assert_int_eq(hdb->get_hash(db, 0, hash), false);
+    hdb->free(db);
+}
+
 static uint8_t* read_file(const char* path, size_t* len)
 {
     *len = (size_t)file_size(path);
