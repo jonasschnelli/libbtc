@@ -28,6 +28,7 @@
 
 #include "btc.h"
 #include "chainparams.h"
+#include "error.h"
 
 #include <stdint.h>
 
@@ -54,6 +55,20 @@ LIBBTC_API btc_hdnode* btc_hdnode_copy(const btc_hdnode* hdnode);
 LIBBTC_API void btc_hdnode_free(btc_hdnode* node);
 //! replace the node with its child i, the node does not change if the derivation fails
 LIBBTC_API bool btc_hdnode_public_ckd(btc_hdnode* inout, uint32_t i);
+
+//! create a master key from 32 random bytes
+//! node_out is zeroed after an error, which is BTC_ERR_RANDOM if the system has no random numbers
+LIBBTC_API btc_error btc_hdnode_generate(btc_hdnode* node_out);
+
+//! derive a child, a grandchild, and so on. With a private key if parent has one, otherwise only the public key
+//! path: starts with "m/", which stands for parent, also if it isn't a master key. Indexes < 2^31 follow, separated
+//! by a slash, with one of the suffixes ' h H p for hardened keys. "m/" alone returns the parent
+//! child_out can be the same node as parent. It is zeroed after an error:
+//! - BTC_ERR_INVALID_ARGUMENT: the path isn't valid, or it goes deeper than BTC_BIP32_MAX_DEPTH
+//! - BTC_ERR_NO_KEY: the path has a hardened key, but parent is only a public key
+//! - BTC_ERR_INVALID_KEY: the key of parent isn't valid
+LIBBTC_API btc_error btc_hdnode_derive(const btc_hdnode* parent, const char* path, btc_hdnode* child_out);
+
 LIBBTC_API bool btc_hdnode_from_seed(const uint8_t* seed, int seed_len, btc_hdnode* out);
 LIBBTC_API bool btc_hdnode_private_ckd(btc_hdnode* inout, uint32_t i);
 LIBBTC_API bool btc_hdnode_fill_public_key(btc_hdnode* node);
@@ -71,7 +86,8 @@ LIBBTC_API bool btc_hdnode_get_pub_hex(const btc_hdnode* node, char* str, size_t
 //! decode an xpub/xpriv, returns false (and a zeroed node) if the encoding or the key is invalid
 LIBBTC_API bool btc_hdnode_deserialize(const char* str, const btc_chainparams* chain, btc_hdnode* node);
 
-//! derive btc_hdnode from extended private or extended public key orkey
+//! derive btc_hdnode from the raw private or public key of a master key: the depth is counted from 0
+//! btc_hdnode_derive is easier to use, and correct for every node
 // if you use pub child key derivation, pass usepubckd=true
 // keypath: "m/" followed by indexes < 2^31, use one of the suffixes ' h H p for hardened keys
 LIBBTC_API bool btc_hd_generate_key(btc_hdnode* node, const char* keypath, const uint8_t* keymaster, const uint8_t* chaincode, bool usepubckd);

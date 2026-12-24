@@ -220,7 +220,7 @@ char address[BTC_ADDRESS_MAX_SIZE];
 
 btc_ecc_start();
 if (btc_hdnode_deserialize(xprv, &btc_chainparams_main, &root) &&
-    btc_hd_generate_key(&node, "m/86h/0h/0h/0/0", root.private_key, root.chain_code, false) &&
+    btc_hdnode_derive(&root, "m/86h/0h/0h/0/0", &node) == BTC_OK &&
     btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, address, sizeof(address)))
     puts(address);
 btc_ecc_stop();

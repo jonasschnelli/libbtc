@@ -112,6 +112,11 @@ static void check_keypath(const char* path)
     FUZZ_CHECK(public_ok ? private_ok && !hardened : !private_ok || hardened);
     FUZZ_CHECK(private_ok || is_zero(&private, sizeof(private)));
     FUZZ_CHECK(public_ok || is_zero(&public, sizeof(public)));
+    /* for a master key, both functions do the same */
+    btc_hdnode child;
+    FUZZ_CHECK((btc_hdnode_derive(&master, path, &child) == BTC_OK) == private_ok && same_node(&child, &private));
+    master = child;
+    FUZZ_CHECK(btc_hdnode_derive(&child, "m/", &child) == (private_ok ? BTC_OK : BTC_ERR_INVALID_KEY) && same_node(&child, &master));
     if (private_ok)
         FUZZ_CHECK(path[0] == 'm' && private.depth <= levels);
     if (public_ok) {

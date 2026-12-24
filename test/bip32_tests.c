@@ -6,6 +6,7 @@
 
 #include <btc/bip32.h>
 
+#include <btc/random.h>
 #include <btc/utils.h>
 #include "utest.h"
 
@@ -241,4 +242,158 @@ void test_bip32(void)
 
     btc_hdnode_free(nodeheap);
     btc_hdnode_free(nodeheap_copy);
+}
+
+/* test vectors 1 to 3 of BIP32 */
+static const struct {
+    const char* seed;
+    struct {
+        const char* path;
+        const char* xprv;
+    } keys[6];
+} bip32_vectors[] = {
+    {"000102030405060708090a0b0c0d0e0f",
+     {{"m/", "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"},
+      {"m/0'", "xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7"},
+      {"m/0h/1", "xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs"},
+      {"m/0H/1/2'", "xprv9z4pot5VBttmtdRTWfWQmoH1taj2axGVzFqSb8C9xaxKymcFzXBDptWmT7FwuEzG3ryjH4ktypQSAewRiNMjANTtpgP4mLTj34bhnZX7UiM"},
+      {"m/0p/1/2'/2", "xprvA2JDeKCSNNZky6uBCviVfJSKyQ1mDYahRjijr5idH2WwLsEd4Hsb2Tyh8RfQMuPh7f7RtyzTtdrbdqqsunu5Mm3wDvUAKRHSC34sJ7in334"},
+      {"m/0'/1/2'/2/1000000000", "xprvA41z7zogVVwxVSgdKUHDy1SKmdb533PjDz7J6N6mV6uS3ze1ai8FHa8kmHScGpWmj4WggLyQjgPie1rFSruoUihUZREPSL39UNdE3BBDu76"}}},
+    {"fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542",
+     {{"m/", "xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U"},
+      {"m/0", "xprv9vHkqa6EV4sPZHYqZznhT2NPtPCjKuDKGY38FBWLvgaDx45zo9WQRUT3dKYnjwih2yJD9mkrocEZXo1ex8G81dwSM1fwqWpWkeS3v86pgKt"},
+      {"m/0/2147483647'", "xprv9wSp6B7kry3Vj9m1zSnLvN3xH8RdsPP1Mh7fAaR7aRLcQMKTR2vidYEeEg2mUCTAwCd6vnxVrcjfy2kRgVsFawNzmjuHc2YmYRmagcEPdU9"},
+      {"m/0/2147483647'/1", "xprv9zFnWC6h2cLgpmSA46vutJzBcfJ8yaJGg8cX1e5StJh45BBciYTRXSd25UEPVuesF9yog62tGAQtHjXajPPdbRCHuWS6T8XA2ECKADdw4Ef"},
+      {"m/0/2147483647'/1/2147483646'", "xprvA1RpRA33e1JQ7ifknakTFpgNXPmW2YvmhqLQYMmrj4xJXXWYpDPS3xz7iAxn8L39njGVyuoseXzU6rcxFLJ8HFsTjSyQbLYnMpCqE2VbFWc"},
+      {"m/0/2147483647'/1/2147483646'/2", "xprvA2nrNbFZABcdryreWet9Ea4LvTJcGsqrMzxHx98MMrotbir7yrKCEXw7nadnHM8Dq38EGfSh6dqA9QWTyefMLEcBYJUuekgW4BYPJcr9E7j"}}},
+    /* a private key with zeros at the start */
+    {"4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be",
+     {{"m/", "xprv9s21ZrQH143K25QhxbucbDDuQ4naNntJRi4KUfWT7xo4EKsHt2QJDu7KXp1A3u7Bi1j8ph3EGsZ9Xvz9dGuVrtHHs7pXeTzjuxBrCmmhgC6"},
+      {"m/0'", "xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L"}}}};
+
+/* the same node without its private key */
+static btc_hdnode only_public(const btc_hdnode* node)
+{
+    btc_hdnode ret = *node;
+    memset(ret.private_key, 0, sizeof(ret.private_key));
+    return ret;
+}
+
+/* the error is as expected, and the child is zeroed */
+static int derive_error(const btc_hdnode* parent, const char* path, btc_error expected)
+{
+    static const btc_hdnode zero;
+    btc_hdnode child;
+    memset(&child, 0xff, sizeof(child));
+    return btc_hdnode_derive(parent, path, &child) == expected && memcmp(&child, &zero, sizeof(child)) == 0;
+}
+
+void test_hdnode_derive(void)
+{
+    btc_hdnode master, expected, node, parent;
+    char str[112];
+
+    for (size_t i = 0; i < sizeof(bip32_vectors) / sizeof(bip32_vectors[0]); i++) {
+        const size_t seed_len = strlen(bip32_vectors[i].seed) / 2;
+        u_assert_int_eq(btc_hdnode_from_seed(utils_hex_to_uint8(bip32_vectors[i].seed), (int)seed_len, &master), true);
+        for (int to = 0; to < 6 && bip32_vectors[i].keys[to].path; to++) {
+            const char* path = bip32_vectors[i].keys[to].path;
+            u_assert_int_eq(btc_hdnode_derive(&master, path, &node), BTC_OK);
+            u_assert_int_eq(btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str)), true);
+            u_assert_str_eq(str, bip32_vectors[i].keys[to].xprv);
+            expected = node;
+
+            /* from every key on the way to it, which has the wrong depth with btc_hd_generate_key */
+            for (int from = 0; from <= to; from++) {
+                char rest[64] = "m/";
+                if (from < to) {
+                    /* remove the first "from" indexes */
+                    const char* p = path + 2;
+                    for (int skip = 0; skip < from; skip++)
+                        p = strchr(p, '/') + 1;
+                    strcat(rest, p);
+                }
+                u_assert_int_eq(btc_hdnode_deserialize(bip32_vectors[i].keys[from].xprv, &btc_chainparams_main, &parent), true);
+                u_assert_int_eq(btc_hdnode_derive(&parent, rest, &node), BTC_OK);
+                u_assert_mem_eq(&node, &expected, sizeof(node));
+
+                /* the public key, unless there is a hardened one */
+                const btc_hdnode public_parent = only_public(&parent);
+                if (strpbrk(rest, "'hHp")) {
+                    u_assert_int_eq(derive_error(&public_parent, rest, BTC_ERR_NO_KEY), 1);
+                } else {
+                    const btc_hdnode public_expected = only_public(&expected);
+                    u_assert_int_eq(btc_hdnode_derive(&public_parent, rest, &node), BTC_OK);
+                    u_assert_mem_eq(&node, &public_expected, sizeof(node));
+                }
+            }
+        }
+    }
+
+    /* the same node for both */
+    u_assert_int_eq(btc_hdnode_derive(&master, "m/1/2", &expected), BTC_OK);
+    node = master;
+    u_assert_int_eq(btc_hdnode_derive(&node, "m/1/2", &node), BTC_OK);
+    u_assert_mem_eq(&node, &expected, sizeof(node));
+
+    static const char* invalid[] = {"", "m", "n/1", "1", "/1", "m//", "m/1//2", "m/x", "m/1x", "m/-1", "m/ 1", "m/1''", "m/2147483648", "m/2147483648'", "m/99999999999999999999"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+        u_assert_int_eq(derive_error(&master, invalid[i], BTC_ERR_INVALID_ARGUMENT), 1);
+    u_assert_int_eq(derive_error(&master, NULL, BTC_ERR_INVALID_ARGUMENT), 1);
+    u_assert_int_eq(derive_error(NULL, "m/1", BTC_ERR_INVALID_ARGUMENT), 1);
+    u_assert_int_eq(btc_hdnode_derive(&master, "m/1", NULL), BTC_ERR_INVALID_ARGUMENT);
+
+    /* the depth is stored in one byte */
+    node = master;
+    node.depth = BTC_BIP32_MAX_DEPTH - 1;
+    u_assert_int_eq(btc_hdnode_derive(&node, "m/1", &parent), BTC_OK);
+    u_assert_int_eq(parent.depth, BTC_BIP32_MAX_DEPTH);
+    u_assert_int_eq(btc_hdnode_derive(&parent, "m/", &node), BTC_OK);
+    u_assert_int_eq(derive_error(&parent, "m/1", BTC_ERR_INVALID_ARGUMENT), 1);
+    parent = only_public(&parent);
+    u_assert_int_eq(derive_error(&parent, "m/1", BTC_ERR_INVALID_ARGUMENT), 1);
+
+    /* no node at all, and a key that isn't on the curve */
+    memset(&node, 0, sizeof(node));
+    u_assert_int_eq(derive_error(&node, "m/", BTC_ERR_INVALID_KEY), 1);
+    u_assert_int_eq(derive_error(&node, "m/1", BTC_ERR_INVALID_KEY), 1);
+    node = only_public(&master);
+    memset(node.public_key + 1, 0xff, 32);
+    u_assert_int_eq(derive_error(&node, "m/", BTC_ERR_INVALID_KEY), 1);
+    node = master;
+    memset(node.private_key, 0xff, 32);
+    u_assert_int_eq(derive_error(&node, "m/1", BTC_ERR_INVALID_KEY), 1);
+}
+
+static void random_fail_init(void) {}
+
+static bool random_fail_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
+    (void)update_seed;
+    memset(buf, 0xaa, len);
+    return false;
+}
+
+void test_hdnode_generate(void)
+{
+    static const btc_hdnode zero;
+    const btc_rnd_mapper failing = {random_fail_init, random_fail_bytes};
+    btc_hdnode a, b;
+    char str[112];
+
+    u_assert_int_eq(btc_hdnode_generate(&a), BTC_OK);
+    u_assert_int_eq(btc_hdnode_generate(&b), BTC_OK);
+    u_assert_int_eq(memcmp(a.private_key, b.private_key, sizeof(a.private_key)) != 0, true);
+    u_assert_int_eq(a.depth == 0 && a.fingerprint == 0 && a.child_num == 0, true);
+    /* a complete key: this checks the private key, and calculates the public one again */
+    u_assert_int_eq(btc_hdnode_serialize_private(&a, &btc_chainparams_test, str, sizeof(str)), true);
+    u_assert_int_eq(btc_hdnode_deserialize(str, &btc_chainparams_test, &b), true);
+    u_assert_mem_eq(&a, &b, sizeof(a));
+
+    btc_rnd_set_mapper(failing);
+    const btc_error err = btc_hdnode_generate(&a);
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(err, BTC_ERR_RANDOM);
+    u_assert_mem_eq(&a, &zero, sizeof(a));
+    u_assert_int_eq(btc_hdnode_generate(NULL), BTC_ERR_INVALID_ARGUMENT);
 }

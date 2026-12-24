@@ -35,6 +35,7 @@
 #include <btc/hash.h>
 #include <btc/hmac.h>
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/ripemd160.h>
 #include <btc/sha2.h>
 #include <btc/utils.h>
@@ -351,38 +352,86 @@ static bool keypath_next_index(const char** path, uint32_t* index)
     return true;
 }
 
+/* node is only changed if there is no error */
+static btc_error derive_path(btc_hdnode* node, const char* path)
+{
+    btc_hdnode work = *node;
+    btc_error err = BTC_OK;
+    const bool is_private = btc_hdnode_has_privkey(node);
+
+    if (!path || path[0] != 'm' || path[1] != '/')
+        err = BTC_ERR_INVALID_ARGUMENT;
+    else
+        path += 2;
+    while (!err && *path) {
+        uint32_t index;
+        if (!keypath_next_index(&path, &index) || work.depth >= BTC_BIP32_MAX_DEPTH)
+            err = BTC_ERR_INVALID_ARGUMENT;
+        else if (!is_private && (index & 0x80000000))
+            err = BTC_ERR_NO_KEY;
+        else if (!(is_private ? btc_hdnode_private_ckd(&work, index) : btc_hdnode_public_ckd(&work, index)))
+            err = BTC_ERR_INVALID_KEY;
+    }
+    if (!err)
+        *node = work;
+    btc_mem_zero(&work, sizeof(work));
+    return err;
+}
+
+btc_error btc_hdnode_generate(btc_hdnode* node_out)
+{
+    uint8_t seed[32];
+    btc_error err = BTC_OK;
+    if (!node_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    memset(node_out, 0, sizeof(*node_out));
+    if (!btc_random_bytes(seed, sizeof(seed), true))
+        err = BTC_ERR_RANDOM;
+    else if (!btc_hdnode_from_seed(seed, sizeof(seed), node_out))
+        err = BTC_ERR_INVALID_KEY;
+    btc_mem_zero(seed, sizeof(seed));
+    return err;
+}
+
+btc_error btc_hdnode_derive(const btc_hdnode* parent, const char* path, btc_hdnode* child_out)
+{
+    btc_hdnode node;
+    btc_error err;
+    if (!child_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    if (!parent) {
+        err = BTC_ERR_INVALID_ARGUMENT;
+    } else {
+        node = *parent; /* child_out can be the same */
+        /* what a failed function leaves behind is a zeroed node */
+        err = btc_ecc_verify_pubkey(node.public_key, true) ? derive_path(&node, path) : BTC_ERR_INVALID_KEY;
+    }
+    if (err)
+        btc_mem_zero(child_out, sizeof(*child_out));
+    else
+        *child_out = node;
+    btc_mem_zero(&node, sizeof(node));
+    return err;
+}
+
 bool btc_hd_generate_key(btc_hdnode* node, const char* keypath, const uint8_t* keymaster, const uint8_t* chaincode, bool usepubckd)
 {
     btc_hdnode work;
-    bool ret = false;
+    bool ret;
 
     memset(&work, 0, sizeof(work));
-
-    if (!keypath || keypath[0] != 'm' || keypath[1] != '/')
-        goto out;
-
     memcpy(work.chain_code, chaincode, BTC_BIP32_CHAINCODE_SIZE);
     if (usepubckd) {
         memcpy(work.public_key, keymaster, BTC_ECKEY_COMPRESSED_LENGTH);
-        if (!btc_ecc_verify_pubkey(work.public_key, true))
-            goto out;
+        ret = btc_ecc_verify_pubkey(work.public_key, true);
     } else {
         memcpy(work.private_key, keymaster, BTC_ECKEY_PKEY_LENGTH);
-        if (!btc_hdnode_fill_public_key(&work))
-            goto out;
+        ret = btc_hdnode_fill_public_key(&work);
     }
+    ret = ret && derive_path(&work, keypath) == BTC_OK;
 
-    const char* path = keypath + 2;
-    while (*path) {
-        uint32_t idx;
-        if (!keypath_next_index(&path, &idx))
-            goto out;
-        if (!(usepubckd ? btc_hdnode_public_ckd(&work, idx) : btc_hdnode_private_ckd(&work, idx)))
-            goto out;
-    }
-    ret = true;
-
-out:
     /* never hand out a partly derived key */
     if (ret)
         *node = work;
