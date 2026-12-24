@@ -65,6 +65,7 @@ jobs:
             os: ubuntu-latest
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
+            tests: 4
 
           # with all Taproot spends of Bitcoin Core, the repository only has the smallest ones of each kind
           - name: Linux, clang, all Taproot vectors
@@ -72,11 +73,13 @@ jobs:
             cc: clang
             all_vectors: true
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DTAPROOT_VECTORS=all_vectors.h
+            tests: 4
 
           - name: Linux, gcc, shared libraries
             os: ubuntu-latest
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DBUILD_SHARED_LIBS=ON
+            tests: 4
 
           # on Linux, ASan also reports memory leaks (LeakSanitizer)
           - name: Linux, ASan + UBSan
@@ -84,13 +87,14 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
-            tests: 9 # with the 7 fuzz targets, only the inputs in fuzz/corpus
+            tests: 11 # with the 7 fuzz targets, only the inputs in fuzz/corpus
 
           - name: Linux, valgrind
             os: ubuntu-latest
             cc: gcc
             valgrind: true
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
+            tests: 4
 
           - name: Linux, 32 bit
             os: ubuntu-latest
@@ -99,6 +103,7 @@ jobs:
             no_libevent: true
             packages: gcc-multilib
             cmake_args: -DWITH_WALLET=ON
+            tests: 3
 
           # Finds code that depends on the byte order of the CPU. The programs are
           # linked statically, and Linux starts them with QEMU.
@@ -110,18 +115,21 @@ jobs:
             cmake_args: >-
               -DWITH_WALLET=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
               -DCMAKE_EXE_LINKER_FLAGS=-static
+            tests: 3
 
           # tests SHA-256 with the instructions of ARM. macOS has its own workflow, macos.yml
           - name: Linux, arm64
             os: ubuntu-24.04-arm
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
+            tests: 4
 
           # no networking: libbtc doesn't initialize Winsock (WSAStartup)
           - name: Windows, MinGW-w64 gcc
             os: windows-latest
             cc: gcc
             cmake_args: -DWITH_WALLET=ON
+            tests: 3
             shell: msys2 {0}
 
     defaults:
@@ -189,7 +197,10 @@ jobs:
       - name: Unit tests (valgrind)
         if: ${{ matrix.valgrind }}
         working-directory: build
-        run: valgrind --leak-check=full --track-origins=yes --error-exitcode=99 ./tests
+        run: |
+          for tests in ./tests ./tests_net ./tests_wallet; do
+            valgrind --leak-check=full --track-origins=yes --error-exitcode=99 $tests
+          done
 
       - name: CLI tests (valgrind)
         if: ${{ matrix.valgrind && !cancelled() }}
@@ -242,7 +253,7 @@ jobs:
             set -e
             cmake -S . -B build -DWITH_WALLET=ON
             cmake --build build -j 4
-            ctest --test-dir build -N | grep 'Total Tests:' | grep -w 2
+            ctest --test-dir build -N | grep 'Total Tests:' | grep -w 3
             ctest --test-dir build -V -j 2 --timeout 900
 
   webassembly:

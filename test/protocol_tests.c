@@ -4,13 +4,17 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
+#define _DEFAULT_SOURCE 1 /* for strnlen, which strict C99 hides on Linux */
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include <btc/chainparams.h>
+#include <btc/memory.h>
 #include <btc/protocol.h>
+#include <btc/serialize.h>
 #include <btc/utils.h>
 #include "utest.h"
 
@@ -239,4 +243,80 @@ void test_protocol_version_relay(void)
         u_assert_int_eq(btc_p2p_msg_version_deser(&check, &buf), false);
     }
     cstr_free(s, true);
+}
+
+static cstring* cstr_from_hex(const char* hex)
+{
+    int outlen = 0;
+    uint8_t* bin = btc_malloc(strlen(hex) / 2 + 1);
+    utils_hex_to_bin(hex, bin, strlen(hex), &outlen);
+    cstring* s = cstr_new_buf(bin, outlen);
+    btc_free(bin);
+    return s;
+}
+
+/* regression tests for the findings about protocol.c in SECURITY_REVIEW.md */
+void test_sec_protocol(void)
+{
+    /* user agent: always terminated, nothing but the user agent gets serialized */
+    char ua[201];
+    memset(ua, 'a', sizeof(ua));
+    ua[200] = 0;
+    btc_p2p_version_msg msg, msg2;
+    memset(&msg, 0xff, sizeof(msg));
+    ua[127] = 0;
+    btc_p2p_msg_version_init(&msg, NULL, NULL, ua, false);
+    u_assert_int_eq(strnlen(msg.useragent, sizeof(msg.useragent)), 127);
+    ua[127] = 'a';
+    memset(&msg, 0xff, sizeof(msg));
+    btc_p2p_msg_version_init(&msg, NULL, NULL, ua, false);
+    u_assert_int_eq(strnlen(msg.useragent, sizeof(msg.useragent)), 0);
+
+    cstring* s = cstr_new_sz(512);
+    btc_p2p_msg_version_ser(&msg, s);
+    /* replace the (empty) user agent at offset 80 with 200 chars */
+    cstring* s2 = cstr_new_buf(s->str, 80);
+    ser_str(s2, ua, 200);
+    cstr_append_buf(s2, s->str + 81, s->len - 81);
+    struct const_buffer buf = {s2->str, s2->len};
+    u_assert_int_eq(btc_p2p_msg_version_deser(&msg2, &buf), true);
+    u_assert_int_eq(strnlen(msg2.useragent, sizeof(msg2.useragent)), 127);
+    u_assert_int_eq(buf.len, 0);
+    cstr_free(s, true);
+    cstr_free(s2, true);
+
+    u_assert_is_null(btc_p2p_message_new(btc_chainparams_main.netmagic, "a command with 28 characters", NULL, 0));
+    s = btc_p2p_message_new(btc_chainparams_main.netmagic, "twelve_chars", NULL, 0);
+    u_assert_int_eq(s->len, 24);
+    btc_p2p_msg_hdr hdr;
+    memset(&hdr, 0xff, sizeof(hdr));
+    buf.p = s->str;
+    buf.len = 23;
+    btc_p2p_deser_msghdr(&hdr, &buf);
+    u_assert_int_eq(hdr.data_len, 0);
+    cstr_free(s, true);
+
+    /* getheaders with a lot of announced, but missing locators */
+    static const char* getheaders[] = {"7e110100feffffffff", "7e110100fe00000002", "7e11010065", "7e11010001"};
+    for (size_t i = 0; i < sizeof(getheaders) / sizeof(getheaders[0]); i++) {
+        s = cstr_from_hex(getheaders[i]);
+        buf.p = s->str;
+        buf.len = s->len;
+        vector* locators = vector_new(1, btc_free);
+        uint256 stop;
+        u_assert_int_eq(btc_p2p_deser_msg_getheaders(locators, stop, &buf), false);
+        u_assert_int_eq(locators->len, 0);
+        vector_free(locators, true);
+        cstr_free(s, true);
+    }
+
+    struct sockaddr_storage sa;
+    btc_p2p_address addr;
+    btc_p2p_address_init(&addr);
+    memset(&sa, 0, sizeof(sa));
+    btc_p2paddr_to_addr(&addr, (struct sockaddr*)&sa);
+    u_assert_int_eq(sa.ss_family, AF_INET6);
+    addr.ip[10] = addr.ip[11] = 0xff;
+    btc_p2paddr_to_addr(&addr, (struct sockaddr*)&sa);
+    u_assert_int_eq(sa.ss_family, AF_INET);
 }

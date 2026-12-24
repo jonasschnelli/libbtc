@@ -159,12 +159,6 @@ ENDIF()
 IF(USE_TESTS)
     ADD_DEFINITIONS(-DUSE_TESTS=1)
 ENDIF()
-IF(WITH_WALLET)
-    ADD_DEFINITIONS(-DWITH_WALLET=1)
-ENDIF()
-IF(WITH_NET)
-    ADD_DEFINITIONS(-DWITH_NET=1)
-ENDIF()
 # Settings are passed as compiler definitions; the tools still include this header.
 FILE(TOUCH ${CMAKE_CURRENT_BINARY_DIR}/libbtc-config.h)
 
@@ -468,8 +462,12 @@ IF(USE_TESTS)
         GET_FILENAME_COMPONENT(TAPROOT_VECTORS_PATH "${TAPROOT_VECTORS}" ABSOLUTE)
         TARGET_COMPILE_DEFINITIONS(tests PRIVATE TAPROOT_VECTORS_FILE="${TAPROOT_VECTORS_PATH}")
     ENDIF()
+    ADD_TEST(NAME btc_tests COMMAND tests)
+
+    # each part has its own program, so that the tests of the core don't need the other two
     IF(WITH_NET)
-        TARGET_SOURCES(tests PRIVATE
+        ADD_EXECUTABLE(tests_net
+            test/alloc_count.c
             test/headersdb_tests.c
             test/net_tests.c
             test/netblock_tests.c
@@ -477,9 +475,12 @@ IF(USE_TESTS)
             test/p2p_test_peer.c
             test/protocol_tests.c
             test/test_chain.c
+            test/unittester_net.c
             test/validation_tests.c
         )
-        TARGET_LINK_LIBRARIES(tests PRIVATE btc_net)
+        TARGET_COMPILE_OPTIONS(tests_net PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+        TARGET_LINK_LIBRARIES(tests_net PRIVATE btc_net)
+        ADD_TEST(NAME btc_net_tests COMMAND tests_net)
         IF(UNIX)
             # connects to random peers on the internet, not registered with ADD_TEST on purpose
             ADD_EXECUTABLE(livetest test/live_peers.c)
@@ -487,10 +488,15 @@ IF(USE_TESTS)
         ENDIF()
     ENDIF()
     IF(WITH_WALLET)
-        TARGET_SOURCES(tests PRIVATE test/wallet_tests.c)
-        TARGET_LINK_LIBRARIES(tests PRIVATE btc_wallet)
+        ADD_EXECUTABLE(tests_wallet
+            test/unittester_wallet.c
+            test/wallet_tests.c
+        )
+        TARGET_COMPILE_OPTIONS(tests_wallet PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+        TARGET_LINK_LIBRARIES(tests_wallet PRIVATE btc_wallet)
+        ADD_TEST(NAME btc_wallet_tests COMMAND tests_wallet)
     ENDIF()
-    ADD_TEST(NAME btc_tests COMMAND tests)
+
     # for regtest_taproot.py, which needs Bitcoin Core
     ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)
     TARGET_LINK_LIBRARIES(regtest_helper PRIVATE btc)

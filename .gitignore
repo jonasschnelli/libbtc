@@ -18,6 +18,8 @@ libbtc-config.h
 # binaries
 tests
 tests.*
+tests_net
+tests_wallet
 *.exe
 *.so
 *.dylib

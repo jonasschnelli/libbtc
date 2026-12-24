@@ -50,7 +50,7 @@ jobs:
 
       # CMake leaves out the CLI tests if it doesn't find Python
       - name: Check that all tests are enabled
-        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 2
+        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 4
 
       - name: Tests
         run: ctest --test-dir build -V -j 2 --timeout 900

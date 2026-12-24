@@ -85,7 +85,7 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 | NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |
 | Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open` and `read`, and [utils.c](../src/utils.c) needs files, `getenv` and `<search.h>`, even if the application provides its own random numbers and allocator |
 
-In CI, the wallet is compiled on Linux, macOS, Windows and FreeBSD, but hardly tested: only the version of its file is checked, because `test_wallet` is disabled in [unittester.c](../test/unittester.c).
+In CI, the wallet is compiled on Linux, macOS, Windows and FreeBSD, but hardly tested: only the version of its file is checked, because `test_wallet` is disabled in [unittester_wallet.c](../test/unittester_wallet.c).
 
 ### Rules for portable code
 
