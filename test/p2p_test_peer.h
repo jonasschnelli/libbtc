@@ -18,8 +18,8 @@ struct evconnlistener;
 struct bufferevent;
 
 /* A minimal Bitcoin peer listening on 127.0.0.1, so that the network tests
-   don't depend on the internet. It accepts one connection and shares the event
-   loop with the code under test:
+   don't depend on the internet. It has one connection, a new one replaces it.
+   It shares the event loop with the code under test:
 
      version    -> version, verack, ping
      pong       -> nothing, only counted if it has the right nonce

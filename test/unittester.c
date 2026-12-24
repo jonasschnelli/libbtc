@@ -139,6 +139,8 @@ extern void test_net_disconnect_in_callback(void);
 extern void test_net_receive_memory(void);
 extern void test_net_send_errors(void);
 extern void test_net_replaces_failed_nodes(void);
+extern void test_net_surplus_nodes(void);
+extern void test_net_log_getdata(void);
 extern void test_net_connect_timeout(void);
 extern void test_net_unread_answers(void);
 extern void test_net_addresses(void);
@@ -339,6 +341,8 @@ int main(void)
     u_run_test(test_net_receive_memory);
     u_run_test(test_net_send_errors);
     u_run_test(test_net_replaces_failed_nodes);
+    u_run_test(test_net_surplus_nodes);
+    u_run_test(test_net_log_getdata);
     u_run_test(test_net_connect_timeout);
     u_run_test(test_net_unread_answers);
     u_run_test(test_net_addresses);

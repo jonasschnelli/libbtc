@@ -64,7 +64,7 @@ static void print_usage(void)
     printf("  -t, --testnet          use testnet3\n");
     printf("  -r, --regtest          use a local test network\n");
     printf("  -i, --ips <ip:port,..> connect to these nodes (default: random ones)\n");
-    printf("  -m, --maxnodes <n>     connect to this number of nodes (default: 3)\n");
+    printf("  -m, --maxnodes <n>     stay connected to this number of nodes (default: 3). More are tried at the start\n");
     printf("  -f, --dbfile <file>    file for the headers, 0 or no: only in memory (default: headers.db)\n");
     printf("  -c, --continuous       wait for new blocks after the sync\n");
     printf("  -d, --debug            print what happens\n");

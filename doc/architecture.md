@@ -289,6 +289,7 @@ These changes only concern `libbtc_net`:
 | The SPV client reported a transaction as soon as it arrived | Only after the complete block was checked. The new callback `block_connected` is called before |
 | `bitcoin-spv` and the SPV client printed blocks to stdout | Only `bitcoin-spv` does. The library writes nothing except for the log |
 | `<btc/headersdb_file.h>` contained the functions of the database | Only `btc_headers_db_interface_file`. The interface in `headersdb.h` has changed, the file format hasn't |
+| Up to three times `desired_amount_connected_nodes` stayed connected | The surplus is closed as soon as enough nodes have completed the handshake. These nodes are used again if another one fails |
 | `NULLHASH`, `MSG_TYPE_MASK` | Removed |
 | `bitcoin-spv --timeout` had no effect | Removed |
 

@@ -7,6 +7,7 @@
 #include <btc/utils.h>
 #include "utest.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <time.h>
@@ -681,6 +682,128 @@ void test_net_replaces_failed_nodes(void)
         test_peer_free(peers[i]);
     btc_node_group_event_loop(group);
     btc_node_group_free(group);
+}
+
+static int ready_nodes(const btc_node_group* group)
+{
+    int count = 0;
+    for (size_t i = 0; i < group->nodes->len; i++) {
+        const btc_node* node = vector_idx(group->nodes, i);
+        count += (node->state & NODE_CONNECTED) != 0 && node->version_handshake;
+    }
+    return count;
+}
+
+static int open_connections(btc_node_group* group)
+{
+    return btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED) + btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTING);
+}
+
+/* More nodes are tried than necessary, but only the desired number stays connected. The others aren't lost: they
+   replace the ones that fail, until all of them have failed */
+void test_net_surplus_nodes(void)
+{
+    enum { PEERS = 6 };
+    for (int desired = 1; desired <= 2; desired++) {
+        btc_node_group* group = btc_node_group_new(NULL);
+        group->desired_amount_connected_nodes = desired;
+        test_peer* peers[PEERS];
+        for (int i = 0; i < PEERS; i++) {
+            peers[i] = test_peer_new(group->event_base, group->chainparams);
+            u_assert_int_eq(peers[i] != NULL, true);
+            add_node(group, peers[i]->ipport);
+        }
+        u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
+        u_assert_int_eq(open_connections(group), desired * 3);
+
+        for (int failed = 0; failed < PEERS; failed++) {
+            const int expected = desired < PEERS - failed ? desired : PEERS - failed;
+            RUN_UNTIL(group->event_base, ready_nodes(group) == expected && open_connections(group) == expected);
+            u_assert_int_eq(ready_nodes(group), expected);
+            u_assert_int_eq(open_connections(group), expected);
+            u_assert_int_eq(btc_node_group_connect_next_nodes(group), expected == desired);
+
+            btc_node* node = NULL;
+            for (size_t i = 0; i < group->nodes->len; i++) {
+                btc_node* other = vector_idx(group->nodes, i);
+                if ((other->state & NODE_CONNECTED) != 0)
+                    node = other;
+                else if ((other->state & NODE_MISSBEHAVED) == 0)
+                    u_assert_int_eq(other->state == 0 && !other->version_received && !other->event_bev && !other->timer_event, true);
+            }
+            u_assert_int_eq(node != NULL, true);
+            btc_node_missbehave(node);
+        }
+        u_assert_int_eq(open_connections(group), 0);
+        for (int i = 0; i < PEERS; i++)
+            test_peer_free(peers[i]);
+        btc_node_group_free(group);
+    }
+}
+
+static char last_log[512];
+
+static int keep_log(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    vsnprintf(last_log, sizeof(last_log), format, args);
+    va_end(args);
+    return 1;
+}
+
+/* the log shows what is requested */
+void test_net_log_getdata(void)
+{
+#define ONES "1111111111111111111111111111111111111111111111111111111111"
+    static const struct {
+        uint32_t type;
+        uint32_t count;
+        const char* details;
+    } tests[] = {
+        {BTC_INV_TYPE_BLOCK, 1, " (block 332211" ONES ")\n"},
+        {MSG_WITNESS_BLOCK, 1, " (block with witness 332211" ONES ")\n"},
+        {MSG_WITNESS_TX, 1, " (transaction with witness 332211" ONES ")\n"},
+        {BTC_INV_TYPE_CMPCT_BLOCK, 1, " (compact block 332211" ONES ")\n"},
+        {BTC_INV_TYPE_BLOCK, 3, " (3 items, the first: block 332211" ONES ")\n"},
+        {5, 1, " (unknown type 332211" ONES ")\n"},
+        {0xffffffff, 1, " (unknown type with witness 332211" ONES ")\n"},
+        {BTC_INV_TYPE_BLOCK, 0, "\n"},
+    };
+    uint256 hash;
+    memset(hash, 0x11, sizeof(hash));
+    hash[31] = 0x33;
+    hash[30] = 0x22;
+    fake_node fake;
+    fake_node_start(&fake);
+    fake.group->log_write_cb = keep_log;
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        char expected[256];
+        btc_p2p_inv_msg item;
+        cstring* payload = cstr_new_sz(200);
+        btc_p2p_msg_inv_init(&item, tests[i].type, hash);
+        ser_varlen(payload, tests[i].count);
+        for (uint32_t j = 0; j < tests[i].count; j++)
+            btc_p2p_msg_inv_ser(&item, payload);
+        send_message(fake.node, BTC_MSG_GETDATA, payload->str, payload->len);
+        snprintf(expected, sizeof(expected), "sending message to node 1: getdata%s", tests[i].details);
+        u_assert_str_eq(last_log, expected);
+
+        cstring* stream = cstr_new_sz(200);
+        add_message(stream, BTC_MSG_GETDATA, payload->str, payload->len);
+        btc_node_receive(fake.node, stream->str, stream->len);
+        snprintf(expected, sizeof(expected), "received command from node 1: getdata%s", tests[i].details);
+        u_assert_str_eq(last_log, expected);
+        cstr_free(stream, true);
+
+        /* nothing for other commands, or if it is incomplete */
+        send_message(fake.node, BTC_MSG_INV, payload->str, payload->len);
+        u_assert_str_eq(last_log, "sending message to node 1: inv\n");
+        send_message(fake.node, BTC_MSG_GETDATA, payload->str, payload->len < 36 ? 0 : 36);
+        u_assert_str_eq(last_log, "sending message to node 1: getdata\n");
+        cstr_free(payload, true);
+    }
+    fake_node_stop(&fake);
 }
 
 /* no answer within 10 seconds, simulated with a node that is never told about its connection. On Linux, a local

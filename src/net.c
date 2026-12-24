@@ -68,10 +68,14 @@ static const unsigned int BTC_SEND_TIMEOUT_S = 60;
 static const size_t BTC_MAX_UNSENT_SIZE = 1000000;
 /* a larger receive buffer is given back after the large message is done */
 static const size_t BTC_MAX_IDLE_BUFFER_SIZE = 65536;
+/* more nodes than necessary are tried at the same time, because many of them can't be reached */
+static const int BTC_CANDIDATES_PER_NODE = 3;
 /* how many addresses of one DNS seed are used */
 static const int BTC_MAX_PEERS_PER_SEED = 64;
 /* how many DNS seeds should answer */
 static const int BTC_MIN_SEEDS = 3;
+/* for the text of describe_getdata */
+#define MAX_DETAILS_SIZE 160
 
 int net_write_log_printf(const char* format, ...)
 {
@@ -92,6 +96,30 @@ static int net_write_log_null(const char* format, ...)
 static bool node_is_connected(const btc_node* node)
 {
     return (node->state & NODE_CONNECTED) == NODE_CONNECTED;
+}
+
+/* What a getdata message asks for, so that the log shows more than the command: " (block with witness 0000...)".
+   text_out is empty for all other messages. data is the payload, it can come from a peer and be invalid */
+static void describe_getdata(const btc_node* node, const char* command, const void* data, size_t len, char* text_out, size_t size)
+{
+    static const char* const names[] = {"unknown type", "transaction", "block", "filtered block", "compact block"};
+    struct const_buffer buf = {data, len};
+    uint32_t count;
+    btc_p2p_inv_msg item;
+    char hash[2 * BTC_HASH_LENGTH + 1];
+    char number[32] = "";
+
+    text_out[0] = 0;
+    if (node->nodegroup->log_write_cb == net_write_log_null || strncmp(command, BTC_MSG_GETDATA, BTC_P2P_COMMAND_SIZE) != 0 ||
+        !deser_varlen(&count, &buf) || count == 0 || !btc_p2p_msg_inv_deser(&item, &buf))
+        return;
+    utils_bin_to_hex(item.hash, BTC_HASH_LENGTH, hash);
+    utils_reverse_hex(hash, 2 * BTC_HASH_LENGTH);
+    if (count > 1)
+        snprintf(number, sizeof(number), "%u items, the first: ", (unsigned int)count);
+    const uint32_t type = item.type & ~(uint32_t)MSG_WITNESS_FLAG;
+    snprintf(text_out, size, " (%s%s%s %s)", number, names[type < sizeof(names) / sizeof(names[0]) ? type : 0],
+             (item.type & MSG_WITNESS_FLAG) != 0 ? " with witness" : "", hash);
 }
 
 /* ends a connection, and connects to a different node if necessary */
@@ -430,8 +458,8 @@ bool btc_node_group_connect_next_nodes(btc_node_group* group)
     if (missing <= 0)
         return true;
 
-    /* many nodes can't be reached, so try more of them at the same time */
-    int64_t connect_amount = (int64_t)missing * 3 - btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTING);
+    /* close_surplus_nodes ends the connections that turn out to be unnecessary */
+    int64_t connect_amount = (int64_t)missing * BTC_CANDIDATES_PER_NODE - btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTING);
     if (connect_amount <= 0)
         return true;
 
@@ -524,8 +552,11 @@ bool btc_node_send(btc_node* node, const cstring* data)
     if (!data || !node_is_connected(node) || !node->event_bev)
         return false;
 
-    if (data->len >= BTC_P2P_HDRSZ)
-        node->nodegroup->log_write_cb("sending message to node %d: %.*s\n", node->nodeid, BTC_P2P_COMMAND_SIZE, data->str + 4);
+    if (data->len >= BTC_P2P_HDRSZ) {
+        char details[MAX_DETAILS_SIZE];
+        describe_getdata(node, data->str + 4, data->str + BTC_P2P_HDRSZ, data->len - BTC_P2P_HDRSZ, details, sizeof(details));
+        node->nodegroup->log_write_cb("sending message to node %d: %.*s%s\n", node->nodeid, BTC_P2P_COMMAND_SIZE, data->str + 4, details);
+    }
     if (bufferevent_write(node->event_bev, data->str, data->len) != 0)
         return false;
 
@@ -604,6 +635,31 @@ static bool node_handle_version(btc_node* node, struct const_buffer* buf)
     return true;
 }
 
+/* As soon as enough nodes have completed the handshake, end all other connections. These nodes haven't done anything
+   wrong, so they can be used again when another one fails */
+static void close_surplus_nodes(btc_node_group* group)
+{
+    int ready = 0;
+    for (size_t i = 0; i < group->nodes->len; i++) {
+        const btc_node* node = vector_idx(group->nodes, i);
+        ready += node_is_connected(node) && node->version_handshake;
+    }
+    if (ready < group->desired_amount_connected_nodes)
+        return;
+    for (size_t i = 0; i < group->nodes->len; i++) {
+        btc_node* node = vector_idx(group->nodes, i);
+        if ((node->state & (NODE_CONNECTED | NODE_CONNECTING)) == 0 || node->version_handshake)
+            continue;
+        group->log_write_cb("Node %d isn't needed at the moment\n", node->nodeid);
+        btc_node_disconnect(node);
+        /* like a new node */
+        node->state = 0;
+        node->version_received = false;
+        node->services = 0;
+        node->bestknownheight = 0;
+    }
+}
+
 static bool node_handle_verack(btc_node* node)
 {
     if (!node->version_received)
@@ -613,6 +669,7 @@ static bool node_handle_verack(btc_node* node)
 
     /* execute callback and inform that the node is ready for custom message logic */
     node->version_handshake = true;
+    close_surplus_nodes(node->nodegroup);
     if (node->nodegroup->handshake_done_cb)
         node->nodegroup->handshake_done_cb(node);
     return node_is_connected(node);
@@ -634,7 +691,9 @@ static bool node_handle_ping(btc_node* node, struct const_buffer* buf)
 bool btc_node_parse_message(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)
 {
     btc_node_group* group = node->nodegroup;
-    group->log_write_cb("received command from node %d: %s\n", node->nodeid, hdr->command);
+    char details[MAX_DETAILS_SIZE];
+    describe_getdata(node, hdr->command, buf->p, buf->len, details, sizeof(details));
+    group->log_write_cb("received command from node %d: %s%s\n", node->nodeid, hdr->command, details);
 
     /* everybody gets the complete payload, no matter what the others have read */
     struct const_buffer payload = *buf;

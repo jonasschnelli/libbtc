@@ -68,6 +68,8 @@ typedef struct btc_node_group_ {
     struct event_base* event_base;
     vector* nodes; /* the nodes of the group, which owns them */
     char clientstr[1024];
+    /* More connections are started, because many nodes can't be reached. The surplus is closed, without a callback, as
+       soon as this number of nodes has completed the handshake. These nodes can be used again later */
     int desired_amount_connected_nodes;
     const btc_chainparams* chainparams;
 

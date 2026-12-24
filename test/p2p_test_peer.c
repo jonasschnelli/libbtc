@@ -147,10 +147,8 @@ static void peer_accept_cb(struct evconnlistener* listener, evutil_socket_t fd, 
     (void)(socklen);
     test_peer* peer = (test_peer*)ctx;
     peer->connections++;
-    if (peer->bev) {
-        evutil_closesocket(fd);
-        return;
-    }
+    if (peer->bev)
+        bufferevent_free(peer->bev); /* somebody connects again */
     peer->bev = bufferevent_socket_new(evconnlistener_get_base(listener), fd, BEV_OPT_CLOSE_ON_FREE);
     bufferevent_setcb(peer->bev, peer_read_cb, NULL, NULL, peer);
     bufferevent_enable(peer->bev, EV_READ | EV_WRITE);
