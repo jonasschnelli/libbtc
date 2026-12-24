@@ -169,7 +169,8 @@ LIBBTC_API void btc_node_group_add_node(btc_node_group* group, btc_node* node);
 /* start node groups event loop */
 LIBBTC_API void btc_node_group_event_loop(btc_node_group* group);
 
-//! connect to more nodes, if there are less than desired_amount_connected_nodes
+//! connect to more nodes, if there are less than desired_amount_connected_nodes. Nodes of different networks (the
+//! first 16 bits of an IPv4 address, 32 bits for IPv6) are used first
 //! returns false if that isn't possible, because all known nodes have been used
 LIBBTC_API bool btc_node_group_connect_next_nodes(btc_node_group* group);
 

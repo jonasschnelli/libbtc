@@ -29,6 +29,7 @@ extern void test_net_unread_answers(void);
 extern void test_net_addresses(void);
 extern void test_net_ipv6(void);
 extern void test_net_address_list(void);
+extern void test_net_different_networks(void);
 extern void test_net_dns(void);
 extern void test_validation_target_bits(void);
 extern void test_validation_next_target(void);
@@ -167,6 +168,7 @@ int main(void)
     u_run_test(test_net_addresses);
     u_run_test(test_net_ipv6);
     u_run_test(test_net_address_list);
+    u_run_test(test_net_different_networks);
     u_run_test(test_net_dns);
 
     u_run_test(test_validation_target_bits);

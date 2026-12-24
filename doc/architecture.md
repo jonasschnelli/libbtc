@@ -58,7 +58,7 @@ For an application, all headers are in `<btc/...>`, no matter which part they be
 
 A default setting is a recommendation. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is still open in the networking and wallet code:
 
-* The network client was rewritten in large parts. It checks the proof of work and the transactions of every block, but it doesn't choose its peers carefully, and [some other things](../SECURITY_REVIEW.md#08-the-network-client) are missing.
+* The network client was rewritten in large parts. It checks the proof of work and the transactions of every block, but it only finds its peers with DNS seeds, and [some other things](../SECURITY_REVIEW.md#08-the-network-client) are missing.
 * **The wallet is new.** It stores the master key unencrypted (H-3), and it can't spend yet.
 
 Whoever wants to sign a transaction shouldn't get this code without asking for it. It also adds the only external dependencies.

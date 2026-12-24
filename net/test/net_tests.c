@@ -741,6 +741,51 @@ void test_net_surplus_nodes(void)
     }
 }
 
+/* Nodes of the same network are only used if there are no others. Nothing leaves the computer, and the event loop
+   doesn't run, so it doesn't matter that nobody answers */
+void test_net_different_networks(void)
+{
+    static const char* const addresses[] = {"127.0.0.1:1", "127.0.0.2:1", "127.0.3.1:1", "127.1.0.1:1", "127.1.0.2:1", "127.2.0.1:1", "127.3.0.1:1", "127.0.0.3:1"};
+    enum { NODES = sizeof(addresses) / sizeof(addresses[0]) };
+    /* which nodes are used after each call. One node needs 3 candidates */
+    static const char* const expected[] = {"1..1.1..", "1..1.11.", "1111111."};
+    static const int desired[] = {1, 1, 2};
+    btc_node_group* group = btc_node_group_new(NULL);
+    for (int i = 0; i < NODES; i++)
+        add_node(group, addresses[i]);
+    for (int step = 0; step < 3; step++) {
+        group->desired_amount_connected_nodes = desired[step];
+        if (step == 1) {
+            /* a node that has failed doesn't occupy its network, but the others still do */
+            btc_node* failed = vector_idx(group->nodes, 5);
+            btc_node_disconnect(failed);
+            failed->state |= NODE_ERRORED;
+        }
+        u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
+        char used[NODES + 1] = "";
+        for (int i = 0; i < NODES; i++)
+            used[i] = ((btc_node*)vector_idx(group->nodes, i))->state != 0 ? '1' : '.';
+        u_assert_str_eq(used, expected[step]);
+    }
+    btc_node_group_free(group);
+
+    /* IPv6, and both versions together. ::1 can be missing, but the attempt is enough */
+    static const char* const addresses6[] = {"[::1]:1", "[::1]:2", "127.0.0.1:1", "127.0.0.1:2", "127.1.0.1:1"};
+    group = btc_node_group_new(NULL);
+    group->desired_amount_connected_nodes = 1;
+    for (size_t i = 0; i < sizeof(addresses6) / sizeof(addresses6[0]); i++)
+        add_node(group, addresses6[i]);
+    ((btc_node*)vector_idx(group->nodes, 0))->state = NODE_CONNECTED;
+    group->desired_amount_connected_nodes = 2;
+    u_assert_int_eq(btc_node_group_connect_next_nodes(group), true);
+    /* 127.0.0.1:1 and 127.1.0.1:1 are first, then the others in their order */
+    u_assert_int_eq(((btc_node*)vector_idx(group->nodes, 1))->state != 0, true);
+    u_assert_int_eq(((btc_node*)vector_idx(group->nodes, 2))->state, NODE_CONNECTING);
+    u_assert_int_eq(((btc_node*)vector_idx(group->nodes, 4))->state, NODE_CONNECTING);
+    ((btc_node*)vector_idx(group->nodes, 0))->state = 0;
+    btc_node_group_free(group);
+}
+
 static char last_log[512];
 
 static int keep_log(const char* format, ...)

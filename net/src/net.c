@@ -454,6 +454,27 @@ static bool node_connect(btc_node* node)
     return false;
 }
 
+/* The first bytes of the address, 16 bits for IPv4 and 32 bits for IPv6. It is easy to get many addresses with the
+   same start, but more difficult to get them in many networks. Bitcoin Core does the same */
+static bool is_same_network(const btc_node* a, const btc_node* b)
+{
+    if (a->addr.ss_family != b->addr.ss_family)
+        return false;
+    if (a->addr.ss_family == AF_INET6)
+        return memcmp(&((const struct sockaddr_in6*)&a->addr)->sin6_addr, &((const struct sockaddr_in6*)&b->addr)->sin6_addr, 4) == 0;
+    return memcmp(&((const struct sockaddr_in*)&a->addr)->sin_addr, &((const struct sockaddr_in*)&b->addr)->sin_addr, 2) == 0;
+}
+
+static bool is_network_in_use(const btc_node_group* group, const btc_node* node)
+{
+    for (size_t i = 0; i < group->nodes->len; i++) {
+        const btc_node* other = vector_idx(group->nodes, i);
+        if ((other->state & (NODE_CONNECTED | NODE_CONNECTING)) != 0 && is_same_network(node, other))
+            return true;
+    }
+    return false;
+}
+
 bool btc_node_group_connect_next_nodes(btc_node_group* group)
 {
     int missing = group->desired_amount_connected_nodes - btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED);
@@ -467,18 +488,22 @@ bool btc_node_group_connect_next_nodes(btc_node_group* group)
 
     bool connected_at_least_to_one_node = false;
     const uint32_t used = NODE_CONNECTED | NODE_CONNECTING | NODE_DISCONNECTED | NODE_ERRORED;
-    for (size_t i = 0; i < group->nodes->len && connect_amount > 0; i++) {
-        btc_node* node = vector_idx(group->nodes, i);
-        if ((node->state & used) != 0)
-            continue;
+    /* First only one node of each network, so that nobody can control all connections with a few networks. The others
+       are only used if there aren't enough */
+    for (int any_network = 0; any_network <= 1; any_network++) {
+        for (size_t i = 0; i < group->nodes->len && connect_amount > 0; i++) {
+            btc_node* node = vector_idx(group->nodes, i);
+            if ((node->state & used) != 0 || (!any_network && is_network_in_use(group, node)))
+                continue;
 
-        group->log_write_cb("Trying to connect to %d...\n", node->nodeid);
-        if (!node_connect(node)) {
-            group->log_write_cb("Error connecting to node %d.\n", node->nodeid);
-            continue;
+            group->log_write_cb("Trying to connect to %d...\n", node->nodeid);
+            if (!node_connect(node)) {
+                group->log_write_cb("Error connecting to node %d.\n", node->nodeid);
+                continue;
+            }
+            connected_at_least_to_one_node = true;
+            connect_amount--;
         }
-        connected_at_least_to_one_node = true;
-        connect_amount--;
     }
     /* node group misses a node to connect to */
     return connected_at_least_to_one_node;

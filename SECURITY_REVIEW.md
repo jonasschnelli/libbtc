@@ -108,7 +108,7 @@ What an SPV client can't do: it can't check if a transaction is valid, only that
 What is missing:
 
 * **There is no minimum for the total work.** The last checkpoint is block 967,680 from September 2026, so an attacker has to start with the difficulty of that time. That helps less with every year without a new one. If all peers of a new client belong to an attacker, their chain is accepted, as long as its difficulty follows the rules. An honest peer is enough to prevent it, because its chain has more work.
-* There is no diversity of peers (M-21). An attacker who controls all of them can hide new blocks.
+* The peers come from DNS seeds at every start, nothing is remembered (M-21). An attacker who controls all of them can hide new blocks.
 * Forks longer than about 144 blocks aren't followed. The application isn't told that a block isn't part of the best chain any more, it has to compare the chain itself.
 * The connection isn't encrypted, BIP324 is missing.
 * On Windows, networking doesn't work, because `WSAStartup` isn't called.
@@ -529,7 +529,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 * Nodes whose address fails to parse are leaked, and `ips_dns` leaks when the seed list is empty.
 
 ### M-21 Eclipse-friendly peer discovery
-> **Status: 🟡 Partly fixed.** The addresses come from at least three DNS seeds (if they answer), which are chosen at random out of 7 (testnet3: 4), and are used in random order. Still open: there is no address manager, no diversity of network groups, and no check for connections to ourselves
+> **Status: 🟡 Partly fixed.** The addresses come from at least three DNS seeds (if they answer), which are chosen at random out of 7 (testnet3: 4), and are used in random order. Nodes of different networks (the first 16 bits of an IPv4 address) are used first. Still open: there is no address manager, so every start depends on the DNS seeds. A check for connections to ourselves isn't necessary, because the client doesn't accept any
 
 [chainparams.c:40,53](https://github.com/libbtc/libbtc/blob/92c44b2050/src/chainparams.c#L40): exactly **one** DNS seed per network, resolved over plain DNS. The `family` argument is ignored (always `AF_INET`, [net.c:531](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L531)). There is no address manager, no network-group diversity, and no self-connection nonce check. Together with C-1 and C-2, whoever controls that one seed's DNS answer (or the network path to it) controls everything the client believes.
 
@@ -655,7 +655,7 @@ Found while fixing the library, N-26 and later in the network client. All of the
 This list only contains what is still open.
 
 1. **Fail closed, without `assert`.** The core and `net.c` have no `assert` any more. New checks should be real ones: release builds define `NDEBUG` and remove every `assert`.
-2. **Finish the SPV security model.** [0.8](#08-the-network-client) lists what is missing: newer checkpoints or a minimum chain work, a peer manager with diverse sources, a callback for blocks that aren't part of the best chain any more, and later BIP157/158 filters and BIP324.
+2. **Finish the SPV security model.** [0.8](#08-the-network-client) lists what is missing: newer checkpoints or a minimum chain work, a peer manager that remembers good nodes, a callback for blocks that aren't part of the best chain any more, and later BIP157/158 filters and BIP324.
 3. **Encrypt the master key of the wallet** with a passphrase, before it holds real funds. The rest of the key storage was redesigned, see [0.10](#010-the-wallet).
 4. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, RELRO/now, `-Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes`, and errors for implicit declarations and insecure format strings. Still missing: `-Wformat=2 -Wconversion -Wvla`, `-D_FORTIFY_SOURCE=3`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
 5. **Make the API safer.** Every function that writes into a caller buffer should take its size and return an error or the length written. [0.1](#01-still-open-in-the-core) lists the most important ones that don't.
