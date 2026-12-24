@@ -357,12 +357,16 @@ def regtest_chain(old_headers, new_blocks):
         blocks.append((double_sha256(header), header, [coinbase]))
     return blocks
 
-def run_spv_peer(listener, blocks, errors):
-    """a node that has these blocks"""
-    try:
-        conn, _ = listener.accept()
-    except OSError:
-        return
+def run_spv_peer(listener, blocks, errors, block_type=2):
+    """a node that has these blocks, for one connection after the other"""
+    while True:
+        try:
+            conn, _ = listener.accept()
+        except OSError:
+            return
+        run_spv_connection(conn, blocks, errors, block_type)
+
+def run_spv_connection(conn, blocks, errors, block_type):
     def send(command, payload=b""):
         conn.sendall(b"\xfa\xbf\xb5\xda" + struct.pack("<12sI4s", command, len(payload), checksum(payload)) + payload)
     def next_height(payload):
@@ -390,10 +394,14 @@ def run_spv_peer(listener, blocks, errors):
             elif command == b"getdata":
                 for i in range(payload[0]):
                     inv_type, block_hash = struct.unpack("<I32s", payload[1 + 36 * i:1 + 36 * (i + 1)])
-                    block = next(block for block in blocks if block[0] == block_hash)
-                    if inv_type != 2:
+                    if inv_type != block_type:
                         errors.append("wrong type")
-                    send(b"block", block[1] + bytes([len(block[2])]) + b"".join(block[2]))
+                    # like Bitcoin Core, no answer if the block is unknown
+                    for block in blocks:
+                        if block[0] == block_hash:
+                            send(b"block", block[1] + bytes([len(block[2])]) + b"".join(block[2]))
+            elif command == b"ping":
+                send(b"pong", payload)
     except (EOFError, OSError):
         pass # the tool has disconnected
     finally:
@@ -452,6 +460,113 @@ def test_spv():
     for args in ["--maxnodes", "0"], ["--maxnodes", "x"], ["unknown"], ["--unknown"]:
         spv(args, code=1)
 
+def test_getblock():
+    """downloads single blocks from the same peer"""
+    def getblock(options, args, blocks, code=0):
+        errors = []
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(1)
+            listener.settimeout(60)
+            threading.Thread(target=run_spv_peer, args=(listener, blocks, errors, 0x40000002), daemon=True).start()
+            command = tool_command("bitcoin-spv") + ["--regtest", "--ips", "127.0.0.1:%d" % listener.getsockname()[1]] + options + ["getblock"] + args
+            result = run(command, stdout=PIPE, stderr=PIPE, timeout=120)
+        output, messages = result.stdout.decode(), result.stderr.decode()
+        # nothing else is printed to stdout, so that a script can read it
+        if result.returncode != code or errors or (code and output):
+            print("ERROR: getblock %s returned %d %s\n%s\n%s" % (args, result.returncode, errors, output, messages))
+            sys.exit(1)
+        return messages if code else output
+
+    def check(ok, what, output):
+        if not ok:
+            print("ERROR: getblock: %s\n%s" % (what, output))
+            sys.exit(1)
+
+    # all of them are old, new ones would be downloaded with the headers
+    blocks = regtest_chain(250, 0)
+    # the last block also has a payment, with a witness that the coinbase commits to
+    payment_start = struct.pack("<i", 2)
+    payment_inputs = b"\x01" + b"\x22" * 32 + struct.pack("<IBI", 7, 0, 5) + b"\x02"
+    payment_outputs = struct.pack("<qB", 123456789, 22) + b"\x00\x14" + bytes(range(20)) + struct.pack("<qB", 1, 34) + b"\x51\x20" + b"\x33" * 32
+    payment = payment_start + b"\x00\x01" + payment_inputs + payment_outputs + b"\x01\x03abc" + struct.pack("<I", 9)
+    payment_txid = double_sha256(payment_start + payment_inputs + payment_outputs + struct.pack("<I", 9))
+    commitment = double_sha256(double_sha256(bytes(32) + double_sha256(payment)) + bytes(32))
+    coinbase_inputs = b"\x01" + bytes(32) + struct.pack("<IB", 0xffffffff, 3) + b"\x02\xfb\x00" + struct.pack("<I", 0xffffffff)
+    coinbase_outputs = b"\x01" + struct.pack("<qB", 0, 38) + b"\x6a\x24\xaa\x21\xa9\xed" + commitment
+    coinbase = payment_start + b"\x00\x01" + coinbase_inputs + coinbase_outputs + b"\x01\x20" + bytes(32) + struct.pack("<I", 0)
+    coinbase_txid = double_sha256(payment_start + coinbase_inputs + coinbase_outputs + struct.pack("<I", 0))
+    for nonce in range(1000):
+        header = struct.pack("<i32s32sIII", 4, blocks[-1][0], double_sha256(coinbase_txid + payment_txid), 1600000000, 0x207fffff, nonce)
+        if double_sha256(header)[31] < 0x7f:
+            break
+    blocks.append((double_sha256(header), header, [coinbase, payment]))
+    block_hash = blocks[251][0][::-1].hex()
+    txid = payment_txid[::-1].hex()
+    payment_text = """transaction 1
+  txid: %s
+  hash with witness: %s
+  version: 2
+  locktime: 9
+  size: %d bytes, %d vbytes
+  input 0: %s:7, sequence 5
+    witness: 616263
+  output 0: 1.23456789 BTC, TX_WITNESS_V0_PUBKEYHASH
+    address: bcrt1qqqqsyqcyq5rqwzqfpg9scrgwpugpzysnard0ew
+    script: 0014%s
+  output 1: 0.00000001 BTC, TX_WITNESS_V1_TAPROOT
+    address: bcrt1pxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvenxvesg9z99z
+    script: 5120%s
+""" % (txid, double_sha256(payment)[::-1].hex(), len(payment), (4 * len(payment) - 3 * 7 + 3) // 4, "22" * 32, bytes(range(20)).hex(), "33" * 32)
+
+    # by hash, without any file
+    with tempfile.TemporaryDirectory() as directory:
+        dbfile = os.path.join(directory, "test.db")
+        output = getblock(["--dbfile", dbfile], [block_hash], blocks)
+        check(os.listdir(directory) == [], "it needs no headers", os.listdir(directory))
+        expected = ["block: " + block_hash, "height: 251 (from the coinbase transaction)", "previous block: " + blocks[250][0][::-1].hex(),
+                    "time: 2020-09-13 12:26:40 UTC (1600000000)", "version: 0x00000004", "bits: 0x207fffff", "transactions: 2",
+                    "  input 0: new coins, sequence 4294967295", "    script: 02fb00"]
+        lines = output.splitlines()
+        check(all(line in lines for line in expected), "not complete", output)
+        check(output.endswith("\n\n" + payment_text), "wrong transaction", output)
+        output = getblock([], [block_hash.upper(), txid], blocks)
+        check(output == payment_text + "  raw: %s\n" % payment.hex(), "wrong single transaction", output)
+
+        # by height. The first one needs the headers, all others are in the file
+        output = getblock(["--dbfile", dbfile], ["251"], blocks)
+        check("height: 251\n" in output and block_hash in output, "wrong block", output)
+        for height in 1, 20, 107, 245:
+            block = blocks[height]
+            output = getblock(["--dbfile", dbfile], [str(height)], blocks)
+            check("block: %s\nheight: %d\n" % (block[0][::-1].hex(), height) in output, "wrong block at height %d" % height, output)
+        size = os.path.getsize(dbfile)
+        check(size == 8 + 116 * 251, "wrong size of the file", size)
+
+        # errors
+        for args, reason in (
+                (["252"], "the last block has the height 251"),
+                (["11" * 32], "the nodes don't have this block"),
+                ([block_hash, "22" * 32], "the block doesn't contain this transaction"),
+                ([block_hash, "22"], "isn't a transaction id"),
+                (["1x"], "neither a height nor the hash"),
+                (["1234567890"], "neither a height nor the hash"),
+                ([block_hash[1:]], "neither a height nor the hash"),
+                ([block_hash[1:] + "g"], "neither a height nor the hash")):
+            output = getblock(["--dbfile", dbfile], args, blocks, code=1)
+            check(reason in output, "no reason", output)
+        output = getblock(["--dbfile", "0"], ["5"], blocks, code=1)
+        check("only available with a file" in output, "no reason", output)
+
+        # the node changes the witness
+        changed = blocks[:251] + [(blocks[251][0], blocks[251][1], [coinbase, payment.replace(b"abc", b"abd")])]
+        output = getblock([], [block_hash], changed, code=1)
+        check("no node has sent the block" in output, "the changed witness was accepted", output)
+    for args in ["getblock"], ["getblock", "1", "2", "3"], ["scan", "1"]:
+        if run(tool_command("bitcoin-spv") + args, stdout=PIPE, stderr=PIPE).returncode != 1:
+            print("ERROR: bitcoin-spv accepts %s" % args)
+            sys.exit(1)
+
 run_commands("bitcointool", commands)
 # the first address of BIP86: from the root key, from the account's xpub, and from its public key
 bip86_address = "bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr"
@@ -467,3 +582,4 @@ if "--no-net" not in sys.argv[1:]:
     run_commands("bitcoin-send-tx", commands2)
     test_send_tx()
     test_spv()
+    test_getblock()

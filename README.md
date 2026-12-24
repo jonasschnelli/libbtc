@@ -451,3 +451,14 @@ Needs a build with `WITH_NET`. A simple SPV client that syncs block headers from
 ##### Sync with debug output, keep the headers in memory only and keep waiting for new blocks
 
     ./bitcoin-spv -d -f 0 -c scan
+
+##### Download a single block, and print it with all its transactions
+
+    ./bitcoin-spv getblock 170
+    ./bitcoin-spv getblock 00000000d1145790a8694403d4063f323d499e655c83426834d4ce2f8dd4a2ee
+
+Only one of its transactions, with its raw data:
+
+    ./bitcoin-spv getblock 170 f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16
+
+A hash is enough to get the block directly. So is a height up to the last checkpoint (403,200) on mainnet. A later height needs the headers: the first time, downloading them to `headers.db` takes a few minutes. Only the result goes to stdout, the progress and errors go to stderr. The transaction has to be in this block, the P2P network can't search for it.

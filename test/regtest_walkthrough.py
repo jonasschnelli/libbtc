@@ -512,10 +512,61 @@ class Walkthrough:
                 first = height if name.startswith("With the") else 1
                 self.check("%s: blocks %d to %d, in the right order" % (name, first, height), heights, list(range(first, height + 1)))
             self.check("%s: the sync ends at Core's height" % name, "Sync completed, at height %d\n" % height in output, True)
+        self.single_block()
         self.explain("""
             The client checks the proof of work of every header, and compares the transactions of a block with it. It can't check if a transaction is valid, and it can't know
             if a node hides something. This client is still experimental. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is missing.
             """)
+
+    def single_block(self):
+        """compares all blocks of the chain with Core, and shows one transaction"""
+        self.explain("""
+            `getblock` downloads a single block, by its height or by its hash, and prints it with all its transactions. The hash of the block proves that the node has sent
+            the right one. With a txid, it only prints this transaction:
+            """)
+
+        def core_lines(tx):
+            """what the tool has to print for a transaction"""
+            lines = ["  txid: " + tx["txid"], "  version: %d" % tx["version"], "  locktime: %d" % tx["locktime"], "  size: %d bytes, %d vbytes" % (tx["size"], tx["vsize"])]
+            if tx["hash"] != tx["txid"]:
+                lines.insert(1, "  hash with witness: " + tx["hash"])
+            for i, tx_in in enumerate(tx["vin"]):
+                source = "new coins" if "coinbase" in tx_in else "%s:%d" % (tx_in["txid"], tx_in["vout"])
+                lines.append("  input %d: %s, sequence %d" % (i, source, tx_in["sequence"]))
+                script = tx_in["coinbase"] if "coinbase" in tx_in else tx_in["scriptSig"]["hex"]
+                lines += ["    script: " + script] if script else []
+                lines += ["    witness: " + item for item in tx_in.get("txinwitness", [])]
+            for tx_out in tx["vout"]:
+                lines.append("  output %d: %d.%08d BTC" % ((tx_out["n"],) + divmod(satoshis(tx_out["value"]), 100000000)))
+                script = tx_out["scriptPubKey"]
+                lines += ["    address: " + script["address"]] if "address" in script else []
+                lines.append("    script: " + script["hex"])
+            return lines
+
+        blocks = [self.core("getblock", self.core("getblockhash", height), 2) for height in range(self.core("getblockcount") + 1)]
+        txid = self.change["txid"]
+        height, raw = next((block["height"], tx["hex"]) for block in blocks for tx in block["tx"] if tx["txid"] == txid)
+        output = self.tool("bitcoin-spv", "--regtest", "-i", self.peer, "getblock", str(height), txid)
+        self.check("The transaction is the same as in Core", field(output, "  raw"), raw)
+
+        same = []
+        for block in blocks:
+            height, block_hash = block["height"], block["hash"]
+            expected = ["block: " + block_hash, "previous block: " + block.get("previousblockhash", "00" * 32), "merkle root: " + block["merkleroot"],
+                        "version: 0x" + block["versionHex"], "bits: 0x" + block["bits"], "nonce: %d" % block["nonce"], "size: %d bytes" % block["size"],
+                        "transactions: %d" % block["nTx"]]
+            for i, tx in enumerate(block["tx"]):
+                expected += ["", "transaction %d" % i] + core_lines(tx)
+            # some by hash, the others by height
+            by_hash = height % 2 == 1
+            output = self.tool("bitcoin-spv", "--regtest", "-i", self.peer, "getblock", block_hash if by_hash else str(height), show=False)
+            lines = [re.sub(r"^(  output .* BTC), \w+$", r"\1", line) for line in output.splitlines()]
+            heights = [line for line in lines if line.startswith("height: ")]
+            lines = [line for line in lines if not line.startswith(("height: ", "time: "))]
+            same.append(lines == expected and len(heights) == 1 and heights[0].split()[1] == str(height))
+            if not same[-1]:
+                print("\n".join(["libbtc:"] + lines + ["Core:"] + expected + heights))
+        self.check("All blocks have the same content as in Core, by height and by hash", same, [True] * len(blocks))
 
     def not_covered(self):
         self.chapter("11. What is not in here")
