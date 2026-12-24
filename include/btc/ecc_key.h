@@ -85,7 +85,7 @@ LIBBTC_API bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, co
 LIBBTC_API bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, int recid, btc_pubkey* pubkey);
 
 // verifies a DER encoded signature with given pubkey and return true if valid
-LIBBTC_API bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, const unsigned char* sigder, int len);
+LIBBTC_API bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, const unsigned char* sigder, size_t len);
 
 // encode an address, addrout must have room for BTC_ADDRESS_MAX_SIZE bytes
 // returns false (and an empty string) if the public key is malformed or can't be used for this type of address

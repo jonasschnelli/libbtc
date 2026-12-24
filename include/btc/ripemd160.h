@@ -31,7 +31,7 @@
 
 LIBBTC_BEGIN_DECL
 
-LIBBTC_API void btc_ripemd160(const uint8_t* msg, uint32_t msg_len, uint8_t* hash);
+LIBBTC_API void btc_ripemd160(const uint8_t* msg, size_t msg_len, uint8_t* hash);
 
 LIBBTC_END_DECL
 

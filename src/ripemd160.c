@@ -245,11 +245,11 @@ static void ripemd160_transform(uint32_t* s, const unsigned char* chunk)
     s[4] = t + b1 + c2;
 }
 
-void btc_ripemd160(const uint8_t* msg, uint32_t msg_len, uint8_t* hash)
+void btc_ripemd160(const uint8_t* msg, size_t msg_len, uint8_t* hash)
 {
     uint32_t s[5] = {0x67452301ul, 0xEFCDAB89ul, 0x98BADCFEul, 0x10325476ul, 0xC3D2E1F0ul};
     uint8_t last[128] = {0}; /* the remaining bytes with the padding, one or two chunks */
-    uint32_t len = msg_len;
+    size_t len = msg_len;
     size_t lastsize;
     int i;
 

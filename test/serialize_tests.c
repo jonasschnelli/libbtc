@@ -175,6 +175,39 @@ void test_serialize_byte_order(void)
     u_assert_int_eq(buf.len, 1);
 }
 
+/* the prefix tells how many bytes follow. ser_varlen and the version for a hash have to agree */
+void test_serialize_varlen(void)
+{
+    static const struct {
+        uint64_t value;
+        const char* expected;
+        size_t size;
+    } tests[] = {
+        {0, "\x00", 1},
+        {252, "\xfc", 1},
+        {253, "\xfd\xfd\x00", 3},
+        {0xffff, "\xfd\xff\xff", 3},
+        {0x10000, "\xfe\x00\x00\x01\x00", 5},
+        {0xffffffff, "\xfe\xff\xff\xff\xff", 5},
+        {0x100000005, "\xff\x05\x00\x00\x00\x01\x00\x00\x00", 9}, /* this was written as 5 */
+        {UINT64_MAX, "\xff\xff\xff\xff\xff\xff\xff\xff\xff", 9}};
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        uint256 expected, hash;
+        cstring* s = cstr_new_sz(9);
+        ser_varlen(s, tests[i].value);
+        u_assert_int_eq(s->len, tests[i].size);
+        u_assert_mem_eq(s->str, tests[i].expected, tests[i].size);
+
+        btc_sha256_ctx ctx;
+        btc_sha256_init(&ctx);
+        btc_sha256_update_varlen(&ctx, tests[i].value);
+        btc_sha256_final(&ctx, hash);
+        btc_sha256_raw((const uint8_t*)s->str, s->len, expected);
+        u_assert_mem_eq(hash, expected, sizeof(expected));
+        cstr_free(s, true);
+    }
+}
+
 /* the length in front of the data in a script is little endian too */
 void test_pushdata_byte_order(void)
 {

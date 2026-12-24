@@ -225,7 +225,7 @@ bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, i
     return true;
 }
 
-bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, const unsigned char* sigder, int len)
+bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, const unsigned char* sigder, size_t len)
 {
     return btc_ecc_verify_sig(pubkey->pubkey, pubkey->compressed, hash, sigder, len);
 }

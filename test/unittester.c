@@ -47,6 +47,7 @@ extern void test_utils(void);
 extern void test_serialize(void);
 extern void test_byte_order(void);
 extern void test_serialize_byte_order(void);
+extern void test_serialize_varlen(void);
 extern void test_pushdata_byte_order(void);
 extern void test_serialize_str(void);
 extern void test_memory(void);
@@ -160,6 +161,7 @@ int main(void)
     u_run_test(test_serialize);
     u_run_test(test_byte_order);
     u_run_test(test_serialize_byte_order);
+    u_run_test(test_serialize_varlen);
     u_run_test(test_pushdata_byte_order);
     u_run_test(test_serialize_str);
 

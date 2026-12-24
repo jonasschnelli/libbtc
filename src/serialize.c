@@ -51,12 +51,12 @@ void ser_u256(cstring* s, const unsigned char* v_)
     ser_bytes(s, v_, 32);
 }
 
-void ser_varlen(cstring* s, uint32_t vlen)
+void ser_varlen(cstring* s, uint64_t vlen)
 {
     unsigned char c;
 
     if (vlen < 253) {
-        c = vlen;
+        c = (unsigned char)vlen;
         ser_bytes(s, &c, 1);
     }
 
@@ -66,13 +66,17 @@ void ser_varlen(cstring* s, uint32_t vlen)
         ser_u16(s, (uint16_t)vlen);
     }
 
-    else {
+    else if (vlen <= UINT32_MAX) {
         c = 254;
         ser_bytes(s, &c, 1);
-        ser_u32(s, vlen);
+        ser_u32(s, (uint32_t)vlen);
     }
 
-    /* u64 case intentionally not implemented */
+    else {
+        c = 255;
+        ser_bytes(s, &c, 1);
+        ser_u64(s, vlen);
+    }
 }
 
 void ser_str(cstring* s, const char* s_in, size_t maxlen)
@@ -104,17 +108,17 @@ void btc_sha256_update_le(btc_sha256_ctx* ctx, uint64_t value, size_t len)
     btc_sha256_update(ctx, bytes, len);
 }
 
-void btc_sha256_update_varlen(btc_sha256_ctx* ctx, uint32_t vlen)
+void btc_sha256_update_varlen(btc_sha256_ctx* ctx, uint64_t vlen)
 {
-    const size_t size = vlen < 253 ? 1 : (vlen < 0x10000 ? 2 : 4);
+    const size_t size = vlen < 253 ? 1 : (vlen < 0x10000 ? 2 : (vlen <= UINT32_MAX ? 4 : 8));
     if (size > 1)
-        btc_sha256_update_le(ctx, size == 2 ? 253 : 254, 1);
+        btc_sha256_update_le(ctx, size == 2 ? 253 : (size == 4 ? 254 : 255), 1);
     btc_sha256_update_le(ctx, vlen, size);
 }
 
 void btc_sha256_update_varstr(btc_sha256_ctx* ctx, const cstring* s)
 {
-    const uint32_t len = s ? (uint32_t)s->len : 0;
+    const size_t len = s ? s->len : 0;
     btc_sha256_update_varlen(ctx, len);
     if (len)
         btc_sha256_update(ctx, (const uint8_t*)s->str, len);
