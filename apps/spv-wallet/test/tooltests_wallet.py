@@ -4,7 +4,7 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Tests bitcoin-wallet, in the current directory. It doesn't need the internet, the node is written in Python"""
 
-import os, re, select, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
+import os, re, select, shutil, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
 from subprocess import PIPE, Popen, run
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -94,14 +94,17 @@ def add_block(blocks, txs, coinbase_script=b"\x51"):
 
 
 def test_arguments(directory):
-    for args in [], ["unknown"], ["getbalance", "1"], ["--unknown", "getbalance"], ["--wallet"]:
+    # an option for another command isn't ignored
+    for args in [], ["unknown"], ["getbalance", "1"], ["--unknown", "getbalance"], ["--wallet"], ["addressinfo"], ["addressinfo", "1", "2"], ["getnewaddress", "1"], \
+            ["--details"], ["--details", "getbalance"], ["--details", "create"], ["--details", "sync"], ["--details", "addressinfo", "1"]:
         messages = wallet(directory, args, code=1)[1]
         if "Usage: bitcoin-wallet" not in messages:
             fail("no help for %s" % args, messages)
+    check([], os.listdir(directory), "a file in spite of wrong arguments")
     if "Usage: bitcoin-wallet" not in wallet(directory, ["--help"])[0] or "libbtc 0." not in wallet(directory, ["-v"])[0]:
         fail("no help or version")
-    for command in "checkpassword", "sync", "getbalance", "getnewaddress", "listaddresses", "listunspent", "listtransactions":
-        messages = wallet(directory, [command], code=1)[1]
+    for command in ["checkpassword"], ["sync"], ["getbalance"], ["getnewaddress"], ["listaddresses"], ["listunspent"], ["listtransactions"], ["addressinfo", "1"]:
+        messages = wallet(directory, command, code=1)[1]
         if "Error: wallet-regtest.db: the file can't be read or written\nUse the command create" not in messages:
             fail("%s without a file" % command, messages)
     check([], os.listdir(directory), "no command except create makes a file")
@@ -162,6 +165,7 @@ def test_sync(directory):
     if not re.fullmatch(r"Up to block 152 \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\)\n", messages):
         fail("wrong last block", messages)
     check("%s  1.23456789 BTC\n%s  50.00000001 BTC\n" % (first, second), wallet(directory, ["listaddresses"])[0], "wrong addresses")
+    check((info(second, 1, "50.00000001"), messages), wallet(directory, ["addressinfo", second]), "wrong info about a payment")
     mined_id = double_sha256(blocks[152][2][0])[::-1].hex()
     check(["2  1.23456789 BTC  %s  %s:1" % (first, payment_id[::-1].hex()), "2  0.00000001 BTC  %s  %s:2" % (second, payment_id[::-1].hex()),
            "1  50.00000000 BTC  %s  %s:0  (new coins, can't be spent yet)" % (second, mined_id)],
@@ -221,6 +225,52 @@ def test_sync(directory):
     if "used by another program" not in wallet(directory, ["getbalance"], code=1)[1]:
         fail("no error for a locked file")
     db.close()
+
+
+def info(address, index, received="0.00000000", account="m/84h/1h/0h"):
+    """what addressinfo prints"""
+    return "address:   %s\ntype:      P2WPKH\npath:      %s/0/%d\nreceived:  %s BTC\n" % (address, account, index, received)
+
+
+def test_addresses(directory):
+    """the type and the path of new and old addresses"""
+    no_block = "No block is known yet, use the command sync\n"
+    file = os.path.join(directory, "wallet-regtest.db")
+    wallet(directory, ["create"], stdin="\n")
+    first = wallet(directory, ["getnewaddress"])[0].strip()
+    line, messages = wallet(directory, ["--details", "getnewaddress"])
+    second = line.split()[0]
+    check(("%s  P2WPKH  m/84h/1h/0h/0/1\n" % second, ""), (line, messages), "wrong details of a new address")
+    check(("%s  0.00000000 BTC\n%s  0.00000000 BTC\n" % (first, second), no_block), wallet(directory, ["listaddresses"]), "the output has changed")
+    check("%s  0.00000000 BTC  P2WPKH  m/84h/1h/0h/0/0\n%s  0.00000000 BTC  P2WPKH  m/84h/1h/0h/0/1\n" % (first, second),
+          wallet(directory, ["listaddresses", "--details"])[0], "wrong details of the list")
+    script_of(second) # it is an address
+
+    # an old address. The option can be anywhere, and a QR code has capital letters
+    check((info(first, 0), no_block), wallet(directory, ["addressinfo", first]), "wrong info")
+    check(info(second, 1), wallet(directory, ["addressinfo", second.upper()])[0], "wrong info with capital letters")
+
+    # Another copy of the file has given out more addresses. 2 + 100 are known
+    shutil.copy(file, os.path.join(directory, "newer.db"))
+    db = sqlite3.connect(os.path.join(directory, "newer.db"))
+    db.execute("UPDATE meta SET value = 101 WHERE key = 'next_index'")
+    db.commit()
+    db.close()
+    last, unknown = [wallet(directory, ["-w", "newer.db", "getnewaddress"])[0].strip() for _ in range(2)]
+    warning = "Warning: wallet-regtest.db hasn't given out this address yet. It could be an old backup, then getnewaddress returns used addresses again\n"
+    check((info(last, 101), no_block + warning), wallet(directory, ["addressinfo", last]), "wrong info about the last address")
+    check("Error: %s isn't one of the first 102 addresses of wallet-regtest.db\n" % unknown, wallet(directory, ["addressinfo", unknown], code=1)[1], "wrong error for an unknown address")
+    check((info(unknown, 102), no_block), wallet(directory, ["-w", "newer.db", "addressinfo", unknown]), "wrong info about the unknown address")
+
+    wrong = first[:-1] + ("q" if first[-1] != "q" else "p")
+    for address, error in (wrong, "invalid address"), ("", "invalid address"), ("bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu", "this belongs to another network"):
+        check("Error: %s: %s\n" % (address, error), wallet(directory, ["addressinfo", address], code=1)[1], "wrong error for %r" % address)
+
+    # the path of the main network is different, and the short options still work
+    wallet(directory, ["-w", "main.db", "create"], network=False, stdin="\n")
+    address, _, path = wallet(directory, ["-d", "-w", "main.db", "getnewaddress", "--details"], network=False)[0].split()
+    check("m/84h/0h/0h/0/0", path, "wrong path on the main network")
+    check(info(address, 0, account="m/84h/0h/0h"), wallet(directory, ["-w", "main.db", "addressinfo", address], network=False)[0], "wrong info on the main network")
 
 
 def test_password(directory):
@@ -352,7 +402,7 @@ def test_terminal(directory):
 
 
 def main():
-    for test in test_arguments, test_files, test_password, test_terminal, test_sync:
+    for test in test_arguments, test_files, test_addresses, test_password, test_terminal, test_sync:
         with tempfile.TemporaryDirectory() as directory:
             test(directory)
 
