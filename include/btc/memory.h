@@ -43,9 +43,13 @@ typedef struct btc_mem_mapper_ {
 LIBBTC_API void btc_mem_set_mapper(const btc_mem_mapper mapper);
 LIBBTC_API void btc_mem_set_mapper_default(void);
 
+/* The default functions never return NULL: they print an error and exit the process if there isn't enough memory.
+   Those of a mapper can return NULL. Then most functions return an error, but ser_* can't, see serialize.h.
+   Everything that libbtc allocates has to be freed with btc_free, not with free. */
 LIBBTC_API void* btc_malloc(size_t size);
 LIBBTC_API void* btc_calloc(size_t count, size_t size);
 LIBBTC_API void* btc_realloc(void* ptr, size_t size);
+//! NULL is allowed
 LIBBTC_API void btc_free(void* ptr);
 
 // erases memory, never optimized away by the compiler (use it for secrets instead of memset)

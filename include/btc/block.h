@@ -35,20 +35,26 @@
 
 LIBBTC_BEGIN_DECL
 
+/* The 80 bytes at the beginning of each block. The hashes have the byte order of the protocol. The usual text
+   of a hash is reversed, see btc_txid_to_hex */
 typedef struct btc_block_header_ {
     int32_t version;
     uint256 prev_block;
     uint256 merkle_root;
     uint32_t timestamp;
-    uint32_t bits;
+    uint32_t bits; /* the target of the proof of work in the compact format */
     uint32_t nonce;
 } btc_block_header;
 
+//! a header that contains only zeros, to be freed with btc_block_header_free
 LIBBTC_API btc_block_header* btc_block_header_new(void);
 LIBBTC_API void btc_block_header_free(btc_block_header* header);
+//! reads 80 bytes. 0 if there are fewer, the header is only partly filled then. Checks nothing else
 LIBBTC_API int btc_block_header_deserialize(btc_block_header* header, struct const_buffer* buf);
+//! appends 80 bytes
 LIBBTC_API void btc_block_header_serialize(cstring* s, const btc_block_header* header);
 LIBBTC_API void btc_block_header_copy(btc_block_header* dest, const btc_block_header* src);
+//! the hash of the block. Always returns true
 LIBBTC_API bool btc_block_header_hash(const btc_block_header* header, uint256 hash);
 
 LIBBTC_END_DECL
