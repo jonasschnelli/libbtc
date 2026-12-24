@@ -58,6 +58,9 @@ IF(USE_TESTS)
         test/unittester_net.c
         test/validation_tests.c
     )
+    IF(WITH_TOOLS)
+        LIBBTC_ADD_TOOL_TESTS(tooltests_net test/tooltests_net.py)
+    ENDIF()
     IF(UNIX)
         # connects to random peers on the internet, not registered with ADD_TEST on purpose
         ADD_EXECUTABLE(livetest test/live_peers.c)

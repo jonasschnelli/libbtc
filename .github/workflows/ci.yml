@@ -65,7 +65,7 @@ jobs:
             os: ubuntu-latest
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-            tests: 4
+            tests: 5
 
           # with all Taproot spends of Bitcoin Core, the repository only has the smallest ones of each kind
           - name: Linux, clang, all Taproot vectors
@@ -73,13 +73,13 @@ jobs:
             cc: clang
             all_vectors: true
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DTAPROOT_VECTORS=all_vectors.h
-            tests: 4
+            tests: 5
 
           - name: Linux, gcc, shared libraries
             os: ubuntu-latest
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DBUILD_SHARED_LIBS=ON
-            tests: 4
+            tests: 5
 
           # on Linux, ASan also reports memory leaks (LeakSanitizer)
           - name: Linux, ASan + UBSan
@@ -87,14 +87,14 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
-            tests: 11 # with the 7 fuzz targets, only the inputs in the repository
+            tests: 12 # with the 7 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
             cc: gcc
             valgrind: true
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-            tests: 4
+            tests: 5
 
           - name: Linux, 32 bit
             os: ubuntu-latest
@@ -122,7 +122,7 @@ jobs:
             os: ubuntu-24.04-arm
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-            tests: 4
+            tests: 5
 
           # no networking: libbtc doesn't initialize Winsock (WSAStartup)
           - name: Windows, MinGW-w64 gcc
@@ -207,7 +207,9 @@ jobs:
         working-directory: build
         env:
           VALGRIND_TOOLTESTS: 1
-        run: python3 ../tooltests.py
+        run: |
+          python3 ../tooltests.py
+          python3 ../net/test/tooltests_net.py
 
   # An application can use any of these standards. The library itself is C99.
   headers:

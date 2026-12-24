@@ -203,6 +203,16 @@ FUNCTION(LIBBTC_ADD_TOOL NAME LIBRARY)
     INSTALL(TARGETS ${NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 ENDFUNCTION()
 
+# LIBBTC_ADD_TOOL_TESTS(<name> <script>): starts the tools, only if Python is available
+FUNCTION(LIBBTC_ADD_TOOL_TESTS NAME SCRIPT)
+    FIND_PACKAGE(Python3 COMPONENTS Interpreter)
+    IF(Python3_Interpreter_FOUND)
+        ADD_TEST(NAME ${NAME}
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/${SCRIPT}
+            WORKING_DIRECTORY ${PROJECT_BINARY_DIR})
+    ENDIF()
+ENDFUNCTION()
+
 # LIBBTC_ADD_UNIT_TESTS(<program> <library> <source files>): registered as <library>_tests
 FUNCTION(LIBBTC_ADD_UNIT_TESTS NAME LIBRARY)
     ADD_EXECUTABLE(${NAME} ${ARGN})
@@ -438,13 +448,7 @@ IF(USE_TESTS)
     ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)
     TARGET_LINK_LIBRARIES(regtest_helper PRIVATE btc)
 
-    FIND_PACKAGE(Python3 COMPONENTS Interpreter)
-    IF(WITH_TOOLS AND Python3_Interpreter_FOUND)
-        IF(NOT WITH_NET)
-            SET(TOOLTESTS_ARGS --no-net)
-        ENDIF()
-        ADD_TEST(NAME tooltests
-            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tooltests.py ${TOOLTESTS_ARGS}
-            WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+    IF(WITH_TOOLS)
+        LIBBTC_ADD_TOOL_TESTS(tooltests tooltests.py)
     ENDIF()
 ENDIF()
