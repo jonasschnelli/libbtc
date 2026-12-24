@@ -12,6 +12,8 @@
 #include <btc/base58.h>
 #include <btc/utils.h>
 
+#include "utest.h"
+
 /* test vectors from bitcoin core */
 static const char* base58_vector[] = {
     "0065a16059864a2fdbc7c99a4723a8395bc6f188eb",
@@ -139,7 +141,7 @@ void test_base58check(void)
     while (*raw && *str) {
         size_t len = strlen(*raw) / 2;
 
-        memcpy(rawn, utils_hex_to_uint8(*raw), len);
+        memcpy(rawn, u_hex_to_uint8(*raw), len);
         int r = btc_base58_encode_check(rawn, len, strn, sizeof(strn));
         assert(r == (int)strlen(*str) + 1);
         assert(strcmp(strn, *str) == 0);
@@ -157,7 +159,7 @@ void test_base58check(void)
     while (*i_raw && *i_cmd) {
         size_t len = strlen(*i_raw) / 2;
 
-        memcpy(i_rawn, utils_hex_to_uint8(*i_raw), len);
+        memcpy(i_rawn, u_hex_to_uint8(*i_raw), len);
 
         unsigned char outbuf[1024];
 

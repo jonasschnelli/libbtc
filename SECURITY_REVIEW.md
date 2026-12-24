@@ -26,7 +26,6 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 ### 0.1 Still open in the core
 
 * The library exits the process when it runs out of memory, and the `ser_*` functions cannot report a failed append (this matters only with a custom allocator that returns NULL).
-* `utils_uint8_to_hex` and `utils_hex_to_uint8` use static buffers: not thread-safe, and they keep the last value until `utils_clear_buffers` is called.
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
 * The wallet unit test is still disabled. Only the version of the wallet file is tested.
 
@@ -526,7 +525,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 [chainparams.c:40,53](https://github.com/libbtc/libbtc/blob/92c44b2050/src/chainparams.c#L40): exactly **one** DNS seed per network, resolved over plain DNS. The `family` argument is ignored (always `AF_INET`, [net.c:531](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L531)). There is no address manager, no network-group diversity, and no self-connection nonce check. Together with C-1 and C-2, whoever controls that one seed's DNS answer (or the network path to it) controls everything the client believes.
 
 ### M-22 Private keys are not reliably erased
-> **Status: 🟡 Partly fixed.** Core and tools wipe with `btc_mem_zero`; wallet, `cstr_free` and the static hex buffers remain
+> **Status: 🟡 Partly fixed.** Core and tools wipe with `btc_mem_zero`, and the static hex buffers are gone; wallet and `cstr_free` remain
 
 * `memset` right before `free` or before a function returns is removed by optimizing compilers (dead-store elimination): `btc_hdnode_free` ([bip32.c:84-90](https://github.com/libbtc/libbtc/blob/92c44b2050/src/bip32.c#L84-L90)), `btc_hdnode_from_seed`, `btc_hdnode_private_ckd`, `hd_gen_master` ([commontools.c:101-103](https://github.com/libbtc/libbtc/blob/92c44b2050/src/commontools.c#L101-L103)) and others. Use `btc_mem_zero`/`memzero`.
 * Not wiped at all: `node_data` in `btc_hdnode_serialize` ([bip32.c:218-230](https://github.com/libbtc/libbtc/blob/92c44b2050/src/bip32.c#L218-L230)), the decoded buffer in `btc_hdnode_deserialize`, `btc_wallet_free` (`btc_free(wallet->masterkey)` instead of `btc_hdnode_free`, [wallet.c:245](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L245)), tree-owned `whdnode->hdnode`s (leaked, never wiped), `cstr_free` (frees xpriv strings without wiping), `utils_hex_to_uint8`/`utils_uint8_to_hex` static global buffers (keep hex keys for the life of the process), AES key schedule and `mixed` in `aes256_cbc.c`, `hd_print_node` (`pkeybase58c`, `privkey_wif`, `node`), `hd_derive`, and the `btc_key` in `bitcointool sign`.
@@ -594,7 +593,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-22 | 🟡 Partly fixed | everything but the keys on the command line, which stay visible in `ps` |
 | L-23 | ✅ Fixed |  |
 | L-24 | ✅ Fixed | values <= 0 refused |
-| L-25 | 🟡 Partly fixed | no `strtok` left; static hex buffers and mapper globals are still not thread-safe |
+| L-25 | 🟡 Partly fixed | no `strtok` and no static hex buffers left; the mapper globals are still not thread-safe |
 
 ---
 

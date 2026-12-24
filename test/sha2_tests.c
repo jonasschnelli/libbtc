@@ -13,6 +13,8 @@
 #include <btc/sha2.h>
 #include <btc/utils.h>
 
+#include "utest.h"
+
 struct sha256_test_v_short {
     int len;
     char msg[512 / 8 * 2 + 1];
@@ -422,7 +424,7 @@ void test_sha_256(void)
     for (i = 0; i < (sizeof(nist_sha256_test_vectors_short) / sizeof(nist_sha256_test_vectors_short[0])); i++) {
         utils_hex_to_bin((char*)nist_sha256_test_vectors_short[i].msg, msg_buf, nist_sha256_test_vectors_short[i].len / 8 * 2, &oLen);
         btc_sha256_raw(msg_buf, oLen, buf);
-        digest_out = utils_hex_to_uint8((const char*)nist_sha256_test_vectors_short[i].digest_hex);
+        digest_out = u_hex_to_uint8((const char*)nist_sha256_test_vectors_short[i].digest_hex);
         assert(memcmp(buf, digest_out, BTC_SHA256_DIGEST_LENGTH) == 0);
     }
 
@@ -439,7 +441,7 @@ void test_sha_256(void)
             btc_sha256_update(&context, msg_buf, oLen);
         }
         btc_sha256_final(&context, buf);
-        digest_out = utils_hex_to_uint8((const char*)nist_sha256_test_vectors_long[i].digest_hex);
+        digest_out = u_hex_to_uint8((const char*)nist_sha256_test_vectors_long[i].digest_hex);
         assert(memcmp(buf, digest_out, BTC_SHA256_DIGEST_LENGTH) == 0);
     }
 }
@@ -456,7 +458,7 @@ void test_sha_512(void)
     for (i = 0; i < (sizeof(nist_sha512_test_vectors_short) / sizeof(nist_sha512_test_vectors_short[0])); i++) {
         utils_hex_to_bin((char*)nist_sha512_test_vectors_short[i].msg, msg_buf, nist_sha512_test_vectors_short[i].len / 8 * 2, &oLen);
         btc_sha512_raw(msg_buf, oLen, buf);
-        digest_out = utils_hex_to_uint8((const char*)nist_sha512_test_vectors_short[i].digest_hex);
+        digest_out = u_hex_to_uint8((const char*)nist_sha512_test_vectors_short[i].digest_hex);
         assert(memcmp(buf, digest_out, BTC_SHA512_DIGEST_LENGTH) == 0);
     }
 
@@ -475,7 +477,7 @@ void test_sha_512(void)
         }
         btc_sha512_final(&context, buf);
 
-        digest_out = utils_hex_to_uint8((const char*)nist_sha512_test_vectors_long[i].digest_hex);
+        digest_out = u_hex_to_uint8((const char*)nist_sha512_test_vectors_long[i].digest_hex);
         assert(memcmp(buf, digest_out, BTC_SHA512_DIGEST_LENGTH) == 0);
     }
 }
@@ -500,7 +502,7 @@ void test_sha_hmac(void)
         else
             btc_hmac_sha512(key_buf, sha_hmac_test_vectors[i].klen, msg_buf, oLenMsg, buf);
 
-        digest_out = utils_hex_to_uint8((const char*)sha_hmac_test_vectors[i].digest_hex);
+        digest_out = u_hex_to_uint8((const char*)sha_hmac_test_vectors[i].digest_hex);
         assert(memcmp(buf, digest_out, sha_hmac_test_vectors[i].tlen) == 0);
     }
 }

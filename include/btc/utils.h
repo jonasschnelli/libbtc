@@ -32,24 +32,20 @@
 #include "cstr.h"
 #include "memory.h"
 
-#define TO_UINT8_HEX_BUF_LEN 2048
-
 #define strlens(s) (s == NULL ? 0 : strlen(s))
 
 LIBBTC_BEGIN_DECL
 
-LIBBTC_API void utils_clear_buffers(void);
 /* out must have room for inLen / 2 bytes
    outLen is set to 0 if str has an odd length or contains a non-hex character */
 LIBBTC_API void utils_hex_to_bin(const char* str, unsigned char* out, int inLen, int* outLen);
 /* hex_out must have room for inlen * 2 + 1 characters */
 LIBBTC_API void utils_bin_to_hex(const unsigned char* bin_in, size_t inlen, char* hex_out);
-/* these two return a static buffer (not thread safe), invalid hex characters are read as 0
-   use utils_clear_buffers after converting secrets */
-LIBBTC_API uint8_t* utils_hex_to_uint8(const char* str);
-LIBBTC_API char* utils_uint8_to_hex(const uint8_t* bin, size_t l);
 /* does nothing if len is odd */
 LIBBTC_API void utils_reverse_hex(char* h, int len);
+/* Reads the usual text of a transaction or block hash, which has the bytes in reverse order. It is read like a
+   number: spaces and 0x in front are skipped, it ends at the first character that isn't hex, and if it is
+   shorter than 64 digits, the first ones are 0. It never fails, so use btc_txid_from_hex for text from users */
 LIBBTC_API void utils_uint256_sethex(const char* psz, uint8_t* out);
 
 LIBBTC_END_DECL

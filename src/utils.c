@@ -32,15 +32,6 @@
 
 #include <btc/memory.h>
 
-static uint8_t buffer_hex_to_uint8[TO_UINT8_HEX_BUF_LEN];
-static char buffer_uint8_to_hex[TO_UINT8_HEX_BUF_LEN];
-
-void utils_clear_buffers(void)
-{
-    btc_mem_zero(buffer_hex_to_uint8, TO_UINT8_HEX_BUF_LEN);
-    btc_mem_zero(buffer_uint8_to_hex, TO_UINT8_HEX_BUF_LEN);
-}
-
 static signed char utils_hex_digit(char c);
 
 void utils_hex_to_bin(const char* str, unsigned char* out, int inLen, int* outLen)
@@ -70,39 +61,6 @@ void utils_hex_to_bin(const char* str, unsigned char* out, int inLen, int* outLe
     *outLen = bLen;
 }
 
-uint8_t* utils_hex_to_uint8(const char* str)
-{
-    uint8_t c;
-    size_t i;
-    if (strlens(str) > TO_UINT8_HEX_BUF_LEN) {
-        return NULL;
-    }
-    memset(buffer_hex_to_uint8, 0, TO_UINT8_HEX_BUF_LEN);
-    for (i = 0; i < strlens(str) / 2; i++) {
-        c = 0;
-        if (str[i * 2] >= '0' && str[i * 2] <= '9') {
-            c += (str[i * 2] - '0') << 4;
-        }
-        if (str[i * 2] >= 'a' && str[i * 2] <= 'f') {
-            c += (10 + str[i * 2] - 'a') << 4;
-        }
-        if (str[i * 2] >= 'A' && str[i * 2] <= 'F') {
-            c += (10 + str[i * 2] - 'A') << 4;
-        }
-        if (str[i * 2 + 1] >= '0' && str[i * 2 + 1] <= '9') {
-            c += (str[i * 2 + 1] - '0');
-        }
-        if (str[i * 2 + 1] >= 'a' && str[i * 2 + 1] <= 'f') {
-            c += (10 + str[i * 2 + 1] - 'a');
-        }
-        if (str[i * 2 + 1] >= 'A' && str[i * 2 + 1] <= 'F') {
-            c += (10 + str[i * 2 + 1] - 'A');
-        }
-        buffer_hex_to_uint8[i] = c;
-    }
-    return buffer_hex_to_uint8;
-}
-
 void utils_bin_to_hex(const unsigned char* bin_in, size_t inlen, char* hex_out)
 {
     static char digits[] = "0123456789abcdef";
@@ -112,22 +70,6 @@ void utils_bin_to_hex(const unsigned char* bin_in, size_t inlen, char* hex_out)
         hex_out[i * 2 + 1] = digits[bin_in[i] & 0xF];
     }
     hex_out[inlen * 2] = '\0';
-}
-
-char* utils_uint8_to_hex(const uint8_t* bin, size_t l)
-{
-    static char digits[] = "0123456789abcdef";
-    size_t i;
-    if (l > (TO_UINT8_HEX_BUF_LEN / 2 - 1)) {
-        return NULL;
-    }
-    memset(buffer_uint8_to_hex, 0, TO_UINT8_HEX_BUF_LEN);
-    for (i = 0; i < l; i++) {
-        buffer_uint8_to_hex[i * 2] = digits[(bin[i] >> 4) & 0xF];
-        buffer_uint8_to_hex[i * 2 + 1] = digits[bin[i] & 0xF];
-    }
-    buffer_uint8_to_hex[l * 2] = '\0';
-    return buffer_uint8_to_hex;
 }
 
 void utils_reverse_hex(char* h, int len)

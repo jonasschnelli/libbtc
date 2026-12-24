@@ -355,6 +355,7 @@ These changes break the API or the build of an application. They are collected f
 | `BTC_MIN`, `BTC_MAX`, `VARINT_LEN`, `MAX_SCRIPT_SIZE`, `OP_SMALLINTEGER`, `OP_PUBKEYS`, `OP_PUBKEYHASH`, `OP_PUBKEY` | Removed, nothing used them |
 | Shared libraries also exported internal functions and those of libsecp256k1 | They only export the functions of the public headers. Link to libsecp256k1 if you use it. On Windows, an application that uses the DLL needs `-DLIBBTC_SHARED`, which CMake and pkg-config add. The address of `btc_chainparams_main` isn't a constant then, so it can't be used in the initializer of a `static` variable |
 | `ser_varlen` and `btc_ripemd160` took an `uint32_t`, `btc_pubkey_verify_sig` an `int` | `uint64_t` and `size_t`. Longer values were cut off before |
+| `utils_hex_to_uint8`, `utils_uint8_to_hex`, `utils_clear_buffers` | Removed. They used the same buffer for all callers, so they weren't thread-safe, and secrets stayed in it. Use `utils_hex_to_bin` and `utils_bin_to_hex` with a buffer of your own |
 | Random numbers came from the device `/dev/urandom` | They come from a function of the system. An existing build directory keeps using the device until you pass `-DRANDOM_DEVICE=`. Windows needs `-lbcrypt` instead of `-ladvapi32` |
 | `cstr_compare` compared signed bytes on some platforms | It always compares unsigned bytes, like `memcmp` |
 | `btc_script_op_free` only freed the data of an operation | It frees the operation too, like all other functions with this name. `NULL` is allowed |

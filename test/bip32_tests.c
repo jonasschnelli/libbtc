@@ -19,20 +19,20 @@ void test_bip32(void)
     uint8_t chain_code_master[32];
 
     /* init m */
-    btc_hdnode_from_seed(utils_hex_to_uint8("000102030405060708090a0b0c0d0e0f"), 16, &node);
+    btc_hdnode_from_seed(u_hex_to_uint8("000102030405060708090a0b0c0d0e0f"), 16, &node);
 
     /* [Chain m] */
     memcpy(private_key_master,
-           utils_hex_to_uint8("e8f32e723decf4051aefac8e2c93c9c5b214313817cdb01a1494b917c8436b35"),
+           u_hex_to_uint8("e8f32e723decf4051aefac8e2c93c9c5b214313817cdb01a1494b917c8436b35"),
            32);
     memcpy(chain_code_master,
-           utils_hex_to_uint8("873dff81c02f525623fd1fe5167eac3a55a049de3d314bb42ee227ffed37d508"),
+           u_hex_to_uint8("873dff81c02f525623fd1fe5167eac3a55a049de3d314bb42ee227ffed37d508"),
            32);
     u_assert_int_eq(node.fingerprint, 0x00000000);
     u_assert_mem_eq(node.chain_code, chain_code_master, 32);
     u_assert_mem_eq(node.private_key, private_key_master, 32);
     u_assert_mem_eq(node.public_key,
-                    utils_hex_to_uint8("0339a36013301597daef41fbe593a02cc513d0b55527ec2df1050e2e8ff49c85c2"),
+                    u_hex_to_uint8("0339a36013301597daef41fbe593a02cc513d0b55527ec2df1050e2e8ff49c85c2"),
                     33);
     btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str,
@@ -58,13 +58,13 @@ void test_bip32(void)
     btc_hd_generate_key(&node, path0, private_key_master, chain_code_master, false);
     u_assert_int_eq(node.fingerprint, 0x3442193e);
     u_assert_mem_eq(node.chain_code,
-                    utils_hex_to_uint8("47fdacbd0f1097043b78c63c20c34ef4ed9a111d980047ad16282c7ae6236141"),
+                    u_hex_to_uint8("47fdacbd0f1097043b78c63c20c34ef4ed9a111d980047ad16282c7ae6236141"),
                     32);
     u_assert_mem_eq(node.private_key,
-                    utils_hex_to_uint8("edb2e14f9ee77d26dd93b4ecede8d16ed408ce149b6cd80b0715a2d911a0afea"),
+                    u_hex_to_uint8("edb2e14f9ee77d26dd93b4ecede8d16ed408ce149b6cd80b0715a2d911a0afea"),
                     32);
     u_assert_mem_eq(node.public_key,
-                    utils_hex_to_uint8("035a784662a4a20a65bf6aab9ae98a6c068a81c52e4b032c0fb5400c706cfccc56"),
+                    u_hex_to_uint8("035a784662a4a20a65bf6aab9ae98a6c068a81c52e4b032c0fb5400c706cfccc56"),
                     33);
     btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str,
@@ -90,13 +90,13 @@ void test_bip32(void)
     btc_hd_generate_key(&node, path1, private_key_master, chain_code_master, false);
     u_assert_int_eq(node.fingerprint, 0x5c1bd648);
     u_assert_mem_eq(node.chain_code,
-                    utils_hex_to_uint8("2a7857631386ba23dacac34180dd1983734e444fdbf774041578e9b6adb37c19"),
+                    u_hex_to_uint8("2a7857631386ba23dacac34180dd1983734e444fdbf774041578e9b6adb37c19"),
                     32);
     u_assert_mem_eq(node.private_key,
-                    utils_hex_to_uint8("3c6cb8d0f6a264c91ea8b5030fadaa8e538b020f0a387421a12de9319dc93368"),
+                    u_hex_to_uint8("3c6cb8d0f6a264c91ea8b5030fadaa8e538b020f0a387421a12de9319dc93368"),
                     32);
     u_assert_mem_eq(node.public_key,
-                    utils_hex_to_uint8("03501e454bf00751f24b1b489aa925215d66af2234e3891c3b21a52bedb3cd711c"),
+                    u_hex_to_uint8("03501e454bf00751f24b1b489aa925215d66af2234e3891c3b21a52bedb3cd711c"),
                     33);
     btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str,
@@ -120,13 +120,13 @@ void test_bip32(void)
     btc_hd_generate_key(&node, path2, private_key_master, chain_code_master, false);
     u_assert_int_eq(node.fingerprint, 0xbef5a2f9);
     u_assert_mem_eq(node.chain_code,
-                    utils_hex_to_uint8("04466b9cc8e161e966409ca52986c584f07e9dc81f735db683c3ff6ec7b1503f"),
+                    u_hex_to_uint8("04466b9cc8e161e966409ca52986c584f07e9dc81f735db683c3ff6ec7b1503f"),
                     32);
     u_assert_mem_eq(node.private_key,
-                    utils_hex_to_uint8("cbce0d719ecf7431d88e6a89fa1483e02e35092af60c042b1df2ff59fa424dca"),
+                    u_hex_to_uint8("cbce0d719ecf7431d88e6a89fa1483e02e35092af60c042b1df2ff59fa424dca"),
                     32);
     u_assert_mem_eq(node.public_key,
-                    utils_hex_to_uint8("0357bfe1e341d01c69fe5654309956cbea516822fba8a601743a012a7896ee8dc2"),
+                    u_hex_to_uint8("0357bfe1e341d01c69fe5654309956cbea516822fba8a601743a012a7896ee8dc2"),
                     33);
     btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str,
@@ -150,13 +150,13 @@ void test_bip32(void)
     btc_hd_generate_key(&node, path3, private_key_master, chain_code_master, false);
     u_assert_int_eq(node.fingerprint, 0xee7ab90c);
     u_assert_mem_eq(node.chain_code,
-                    utils_hex_to_uint8("cfb71883f01676f587d023cc53a35bc7f88f724b1f8c2892ac1275ac822a3edd"),
+                    u_hex_to_uint8("cfb71883f01676f587d023cc53a35bc7f88f724b1f8c2892ac1275ac822a3edd"),
                     32);
     u_assert_mem_eq(node.private_key,
-                    utils_hex_to_uint8("0f479245fb19a38a1954c5c7c0ebab2f9bdfd96a17563ef28a6a4b1a2a764ef4"),
+                    u_hex_to_uint8("0f479245fb19a38a1954c5c7c0ebab2f9bdfd96a17563ef28a6a4b1a2a764ef4"),
                     32);
     u_assert_mem_eq(node.public_key,
-                    utils_hex_to_uint8("02e8445082a72f29b75ca48748a914df60622a609cacfce8ed0e35804560741d29"),
+                    u_hex_to_uint8("02e8445082a72f29b75ca48748a914df60622a609cacfce8ed0e35804560741d29"),
                     33);
     btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str,
@@ -180,13 +180,13 @@ void test_bip32(void)
     btc_hd_generate_key(&node, path4, private_key_master, chain_code_master, false);
     u_assert_int_eq(node.fingerprint, 0xd880d7d8);
     u_assert_mem_eq(node.chain_code,
-                    utils_hex_to_uint8("c783e67b921d2beb8f6b389cc646d7263b4145701dadd2161548a8b078e65e9e"),
+                    u_hex_to_uint8("c783e67b921d2beb8f6b389cc646d7263b4145701dadd2161548a8b078e65e9e"),
                     32);
     u_assert_mem_eq(node.private_key,
-                    utils_hex_to_uint8("471b76e389e528d6de6d816857e012c5455051cad6660850e58372a6c3e6e7c8"),
+                    u_hex_to_uint8("471b76e389e528d6de6d816857e012c5455051cad6660850e58372a6c3e6e7c8"),
                     32);
     u_assert_mem_eq(node.public_key,
-                    utils_hex_to_uint8("022a471424da5e657499d1ff51cb43c47481a03b1e77f951fe64cec9f5a48f7011"),
+                    u_hex_to_uint8("022a471424da5e657499d1ff51cb43c47481a03b1e77f951fe64cec9f5a48f7011"),
                     33);
     btc_hdnode_serialize_private(&node, &btc_chainparams_main, str, sizeof(str));
     u_assert_str_eq(str, "xprvA41z7zogVVwxVSgdKUHDy1SKmdb533PjDz7J6N6mV6uS3ze1ai8FHa8kmHScGpWmj4WggLyQjgPie1rFSruoUihUZREPSL39UNdE3BBDu76");
@@ -295,7 +295,7 @@ void test_hdnode_derive(void)
 
     for (size_t i = 0; i < sizeof(bip32_vectors) / sizeof(bip32_vectors[0]); i++) {
         const size_t seed_len = strlen(bip32_vectors[i].seed) / 2;
-        u_assert_int_eq(btc_hdnode_from_seed(utils_hex_to_uint8(bip32_vectors[i].seed), (int)seed_len, &master), true);
+        u_assert_int_eq(btc_hdnode_from_seed(u_hex_to_uint8(bip32_vectors[i].seed), (int)seed_len, &master), true);
         for (int to = 0; to < 6 && bip32_vectors[i].keys[to].path; to++) {
             const char* path = bip32_vectors[i].keys[to].path;
             u_assert_int_eq(btc_hdnode_derive(&master, path, &node), BTC_OK);

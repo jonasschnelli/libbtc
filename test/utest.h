@@ -77,6 +77,31 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <btc/utils.h>
+
+/* These two return a static buffer, each file has its own one. The next call overwrites it. */
+#define U_HEX_BUF_LEN 2048
+
+static inline uint8_t* u_hex_to_uint8(const char* hex)
+{
+    static uint8_t buf[U_HEX_BUF_LEN];
+    int len;
+    if (strlen(hex) > 2 * sizeof(buf))
+        return NULL;
+    memset(buf, 0, sizeof(buf));
+    utils_hex_to_bin(hex, buf, (int)strlen(hex), &len);
+    return buf;
+}
+
+static inline char* u_uint8_to_hex(const uint8_t* bin, size_t len)
+{
+    static char buf[U_HEX_BUF_LEN];
+    if (len > (sizeof(buf) - 1) / 2)
+        len = (sizeof(buf) - 1) / 2; /* only the beginning, for the message of a failed test */
+    utils_bin_to_hex(bin, len, buf);
+    return buf;
+}
+
 #define u_run_test(TEST)                      \
     do {                                      \
         int f_ = U_TESTS_FAIL;                \
@@ -185,8 +210,8 @@
         do {                                                             \
             if (memcmp(r_, e_, l_)) {                                    \
                 printf("FAILED - %s() - Line %d\n", __func__, __LINE__); \
-                printf("\tExpect: \t%s\n", utils_uint8_to_hex(e_, l_));  \
-                printf("\tReceive:\t%s\n", utils_uint8_to_hex(r_, l_));  \
+                printf("\tExpect: \t%s\n", u_uint8_to_hex(e_, l_));      \
+                printf("\tReceive:\t%s\n", u_uint8_to_hex(r_, l_));      \
                 U_TESTS_FAIL++;                                          \
                 return;                                                  \
             };                                                           \

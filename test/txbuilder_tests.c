@@ -567,7 +567,7 @@ void test_script_dust_limit(void)
         u_assert_int_eq(cstr_resize(script, tests[i].len), true);
         memset(script->str, 0, script->len);
         if (script->len)
-            memcpy(script->str, utils_hex_to_uint8(tests[i].start), strlen(tests[i].start) / 2);
+            memcpy(script->str, u_hex_to_uint8(tests[i].start), strlen(tests[i].start) / 2);
         u_assert_int_eq((int)btc_script_get_dust_limit(script), (int)tests[i].dust);
         cstr_free(script, true);
     }

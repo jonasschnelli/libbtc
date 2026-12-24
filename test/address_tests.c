@@ -23,7 +23,7 @@ static btc_pubkey pubkey_from_hex(const char* hex)
     btc_pubkey pubkey;
     btc_pubkey_init(&pubkey);
     pubkey.compressed = strlen(hex) == 2 * BTC_ECKEY_COMPRESSED_LENGTH;
-    memcpy(pubkey.pubkey, utils_hex_to_uint8(hex), strlen(hex) / 2);
+    memcpy(pubkey.pubkey, u_hex_to_uint8(hex), strlen(hex) / 2);
     return pubkey;
 }
 
@@ -132,7 +132,7 @@ void test_address_scripts(void)
     for (size_t i = 0; i < sizeof(no_address) / sizeof(no_address[0]); i++) {
         const size_t len = strlen(no_address[i]) / 2;
         cstr_resize(script, 0);
-        cstr_append_buf(script, utils_hex_to_uint8(no_address[i]), len);
+        cstr_append_buf(script, u_hex_to_uint8(no_address[i]), len);
         strcpy(address, "x");
         u_assert_int_eq(btc_address_from_script(script, &btc_chainparams_main, address, sizeof(address)), BTC_ERR_UNSUPPORTED_SCRIPT);
         u_assert_str_eq(address, "");

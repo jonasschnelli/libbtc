@@ -860,7 +860,7 @@ void test_tx_serialization(void)
         for (victx = 0; victx < tx->vin->len; victx++) {
             /* hex prevout hash */
             btc_tx_in* tx_in = vector_idx(tx->vin, victx);
-            char* hex_txin = utils_uint8_to_hex(tx_in->prevout.hash, 32);
+            char* hex_txin = u_uint8_to_hex(tx_in->prevout.hash, 32);
             utils_reverse_hex(hex_txin, strlen(hex_txin));
             assert(strcmp(one_test->inputs[victx].hash, hex_txin) == 0);
         }
