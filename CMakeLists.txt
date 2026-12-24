@@ -297,6 +297,8 @@ LIBBTC_ADD_LIBRARY(btc
         src/sha512.c
         src/taproot.c
         src/tx.c
+        src/tx_sighash.c
+        src/tx_sign.c
         src/utils.c
         src/vector.c
         ${SECP256K1}

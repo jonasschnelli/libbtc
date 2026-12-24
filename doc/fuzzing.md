@@ -183,7 +183,7 @@ Lines that are executed by the 432 inputs:
 | `segwit_addr.c` | 97% | `bip32.c` | 86% |
 | `base58.c` | 97% | `protocol.c` | 79% |
 | `script.c` | 89% | `serialize.c` | 79% |
-| `tx.c` | 87% | `ecc_libsecp256k1.c` | 81% |
+| `tx.c`, `tx_sighash.c`, `tx_sign.c` | 87% | `ecc_libsecp256k1.c` | 81% |
 | `block.c` | 85% | `ecc_key.c` | 76% |
 | `taproot.c` | 99% | `netspv.c` | 93% |
 | `headersdb_file.c` | 55% | `net.c` | 42% |
@@ -198,7 +198,7 @@ CC=clang CFLAGS="-O0 -g -fprofile-instr-generate -fcoverage-mapping" \
 cmake --build build-cov -j
 LLVM_PROFILE_FILE=tx.profraw build-cov/fuzz_tx -runs=0 fuzz/corpus/tx
 llvm-profdata merge -o tx.profdata tx.profraw
-llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c
+llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c src/tx_sighash.c src/tx_sign.c
 ```
 
 ## What is not covered
