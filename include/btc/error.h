@@ -1,0 +1,39 @@
+/**********************************************************************
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
+
+#ifndef __LIBBTC_ERROR_H__
+#define __LIBBTC_ERROR_H__
+
+#include "btc.h"
+
+LIBBTC_BEGIN_DECL
+
+/* The result of all functions that return a btc_error. BTC_OK is 0, so "if (error)" is
+   true for errors. New values are added at the end. */
+typedef enum btc_error_ {
+    BTC_OK = 0,
+    BTC_ERR_INVALID_ARGUMENT,   /* a parameter is missing or out of range */
+    BTC_ERR_BUFFER_TOO_SMALL,   /* nothing was written, except for an empty string */
+    BTC_ERR_INVALID_DATA,       /* the text or the serialized data can't be parsed */
+    BTC_ERR_INVALID_KEY,        /* the private or public key isn't valid, or can't be used for this */
+    BTC_ERR_INVALID_ADDRESS,    /* also if the checksum is wrong */
+    BTC_ERR_WRONG_NETWORK,      /* valid, but for another chain */
+    BTC_ERR_INVALID_AMOUNT,     /* negative, or more than 21 million bitcoins */
+    BTC_ERR_DUPLICATE_INPUT,    /* the same output would be spent twice */
+    BTC_ERR_INSUFFICIENT_FUNDS, /* the inputs are worth less than the outputs and the fee */
+    BTC_ERR_FEE_TOO_HIGH,       /* more than the limit, maybe the change was forgotten */
+    BTC_ERR_NO_KEY,             /* the private key that is necessary for this isn't there */
+    BTC_ERR_UNSUPPORTED_SCRIPT, /* libbtc doesn't know how to do this with this type of script */
+    BTC_ERR_SIGNING_FAILED,
+    BTC_ERR_RANDOM, /* the system has no random numbers */
+} btc_error;
+
+//! a short description in English, without a capital letter and a full stop. Never NULL
+LIBBTC_API const char* btc_error_to_str(btc_error error);
+
+LIBBTC_END_DECL
+
+#endif // __LIBBTC_ERROR_H__

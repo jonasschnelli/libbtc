@@ -75,6 +75,7 @@ extern void test_scripts(void);
 extern void test_tx_output_scripts(void);
 extern void test_script_classify(void);
 extern void test_eckey(void);
+extern void test_error(void);
 extern void test_sec_bip143(void);
 extern void test_sec_addresses(void);
 extern void test_sec_bip32(void);
@@ -174,6 +175,7 @@ int main(void)
     u_run_test(test_script_op_codeseperator);
 
     u_run_test(test_eckey);
+    u_run_test(test_error);
 
     u_run_test(test_sec_bip143);
     u_run_test(test_sec_addresses);

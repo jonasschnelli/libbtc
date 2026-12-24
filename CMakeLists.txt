@@ -264,6 +264,7 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/cstr.h
         include/btc/ecc_key.h
         include/btc/ecc.h
+        include/btc/error.h
         include/btc/hash.h
         include/btc/hmac.h
         include/btc/memory.h
@@ -286,6 +287,7 @@ LIBBTC_ADD_LIBRARY(btc
         src/cstr.c
         src/ecc_key.c
         src/ecc_libsecp256k1.c
+        src/error.c
         src/hmac.c
         src/memory.c
         src/random.c
@@ -420,6 +422,7 @@ IF(USE_TESTS)
         test/cstr_tests.c
         test/ecc_tests.c
         test/eckey_tests.c
+        test/error_tests.c
         test/hash_tests.c
         test/memory_tests.c
         test/random_tests.c

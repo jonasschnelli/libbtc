@@ -1,0 +1,45 @@
+/**********************************************************************
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
+
+#include <btc/error.h>
+
+const char* btc_error_to_str(btc_error error)
+{
+    /* without a default, so that the compiler finds a missing value */
+    switch (error) {
+    case BTC_OK:
+        return "no error";
+    case BTC_ERR_INVALID_ARGUMENT:
+        return "invalid argument";
+    case BTC_ERR_BUFFER_TOO_SMALL:
+        return "the buffer is too small";
+    case BTC_ERR_INVALID_DATA:
+        return "invalid data";
+    case BTC_ERR_INVALID_KEY:
+        return "invalid key";
+    case BTC_ERR_INVALID_ADDRESS:
+        return "invalid address";
+    case BTC_ERR_WRONG_NETWORK:
+        return "this belongs to another network";
+    case BTC_ERR_INVALID_AMOUNT:
+        return "invalid amount";
+    case BTC_ERR_DUPLICATE_INPUT:
+        return "the same input is used twice";
+    case BTC_ERR_INSUFFICIENT_FUNDS:
+        return "the inputs are not enough for the outputs and the fee";
+    case BTC_ERR_FEE_TOO_HIGH:
+        return "the fee is too high";
+    case BTC_ERR_NO_KEY:
+        return "the private key is missing";
+    case BTC_ERR_UNSUPPORTED_SCRIPT:
+        return "this type of script is not supported";
+    case BTC_ERR_SIGNING_FAILED:
+        return "signing failed";
+    case BTC_ERR_RANDOM:
+        return "no random numbers available";
+    }
+    return "unknown error";
+}
