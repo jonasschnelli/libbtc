@@ -30,6 +30,7 @@
 #include "btc.h"
 #include "chainparams.h"
 #include "cstr.h"
+#include "error.h"
 #include "hash.h"
 #include "script.h"
 #include "vector.h"
@@ -87,7 +88,27 @@ LIBBTC_API int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inl
 //! serialize a lbc bitcoin data structure into a p2p serialized buffer
 LIBBTC_API void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness);
 
+//! the txid: the double SHA256 of the transaction without the witnesses, in the byte order of the network
 LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
+
+//! parse a transaction, with or without witnesses. Free tx_out with btc_tx_free, it is NULL after an error
+//! BTC_ERR_INVALID_DATA: not hexadecimal, not a transaction, or there is something behind it
+LIBBTC_API btc_error btc_tx_from_hex(const char* hex, btc_tx** tx_out);
+
+//! serialize a transaction, with the witnesses if there are any. Free hex_out with btc_free, it is NULL after an error
+LIBBTC_API btc_error btc_tx_to_hex(const btc_tx* tx, char** hex_out);
+
+/* A txid is stored in the byte order of the network. Bitcoin Core and everybody else show it
+   the other way round, and these two functions do that too. */
+
+//! 64 characters and the NUL
+#define BTC_TXID_HEX_SIZE 65
+
+//! hex_out needs BTC_TXID_HEX_SIZE bytes, it is an empty string after an error
+LIBBTC_API btc_error btc_txid_to_hex(const uint256 txid, char* hex_out, size_t hex_size);
+
+//! hex: exactly 64 characters. After an error, BTC_ERR_INVALID_DATA, txid_out is zeroed
+LIBBTC_API btc_error btc_txid_from_hex(const char* hex, uint256 txid_out);
 
 LIBBTC_API bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
 

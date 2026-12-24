@@ -26,6 +26,7 @@
 
 #include <btc/tx.h>
 
+#include <limits.h>
 #include <string.h>
 
 #include <btc/address.h>
@@ -34,6 +35,7 @@
 #include <btc/memory.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
+#include <btc/utils.h>
 
 #include "tx_internal.h"
 
@@ -378,6 +380,82 @@ void btc_tx_hash(const btc_tx* tx, uint256 hashout)
 
     btc_hash((const uint8_t*)txser->str, txser->len, hashout);
     cstr_free(txser, true);
+}
+
+btc_error btc_tx_from_hex(const char* hex, btc_tx** tx_out)
+{
+    if (!tx_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    *tx_out = NULL;
+    if (!hex)
+        return BTC_ERR_INVALID_ARGUMENT;
+    const size_t hex_len = strlen(hex);
+    if (hex_len == 0 || hex_len > INT_MAX)
+        return BTC_ERR_INVALID_DATA;
+
+    uint8_t* data = btc_malloc(hex_len / 2 + 1);
+    btc_tx* tx = btc_tx_new();
+    int len = 0; /* stays 0 if it isn't hexadecimal */
+    size_t consumed = 0;
+    utils_hex_to_bin(hex, data, (int)hex_len, &len);
+    const bool ok = len > 0 && btc_tx_deserialize(data, (size_t)len, tx, &consumed, true) && consumed == (size_t)len;
+    btc_free(data);
+    if (!ok) {
+        btc_tx_free(tx);
+        return BTC_ERR_INVALID_DATA;
+    }
+    *tx_out = tx;
+    return BTC_OK;
+}
+
+btc_error btc_tx_to_hex(const btc_tx* tx, char** hex_out)
+{
+    if (!hex_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    *hex_out = NULL;
+    if (!tx)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    cstring* data = cstr_new_sz(1024);
+    btc_tx_serialize(data, tx, true);
+    *hex_out = btc_malloc(data->len * 2 + 1);
+    utils_bin_to_hex((const unsigned char*)data->str, data->len, *hex_out);
+    cstr_free(data, true);
+    return BTC_OK;
+}
+
+btc_error btc_txid_to_hex(const uint256 txid, char* hex_out, size_t hex_size)
+{
+    uint256 reversed;
+    if (!hex_out || hex_size == 0)
+        return BTC_ERR_INVALID_ARGUMENT;
+    hex_out[0] = 0;
+    if (!txid)
+        return BTC_ERR_INVALID_ARGUMENT;
+    if (hex_size < BTC_TXID_HEX_SIZE)
+        return BTC_ERR_BUFFER_TOO_SMALL;
+    for (size_t i = 0; i < sizeof(reversed); i++)
+        reversed[i] = txid[sizeof(reversed) - 1 - i];
+    utils_bin_to_hex(reversed, sizeof(reversed), hex_out);
+    return BTC_OK;
+}
+
+btc_error btc_txid_from_hex(const char* hex, uint256 txid_out)
+{
+    uint256 reversed;
+    int len = 0;
+    if (!txid_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    memset(txid_out, 0, sizeof(reversed));
+    if (!hex)
+        return BTC_ERR_INVALID_ARGUMENT;
+    if (strlen(hex) == BTC_TXID_HEX_SIZE - 1)
+        utils_hex_to_bin(hex, reversed, BTC_TXID_HEX_SIZE - 1, &len);
+    if (len != sizeof(reversed))
+        return BTC_ERR_INVALID_DATA;
+    for (size_t i = 0; i < sizeof(reversed); i++)
+        txid_out[i] = reversed[sizeof(reversed) - 1 - i];
+    return BTC_OK;
 }
 
 void btc_tx_in_copy(btc_tx_in* dest, const btc_tx_in* src)

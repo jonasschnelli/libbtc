@@ -1743,3 +1743,96 @@ void test_tx_output_scripts(void)
         btc_tx_free(tx);
     }
 }
+
+/* the error is INVALID_DATA, and there is no transaction */
+static int tx_hex_is_refused(const char* hex)
+{
+    btc_tx* tx = (btc_tx*)hex; /* something other than NULL */
+    return btc_tx_from_hex(hex, &tx) == BTC_ERR_INVALID_DATA && tx == NULL;
+}
+
+void test_tx_hex(void)
+{
+    /* the first transaction, and the P2SH-P2WPKH example of BIP143 after signing */
+    static const struct {
+        const char* hex;
+        const char* txid;
+        bool has_witness;
+    } tests[] = {
+        {"01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000",
+         "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b", false},
+        {"01000000000101db6b1b20aa0fd7b23880be2ecbd4a98130974cf4748fb66092ac4d3ceb1a5477010000001716001479091972186c449eb1ded22b78e40d009bdf0089feffffff02b8b4eb0b000000001976a914a457b684d7f0d539a46a45bbc043f35b59d0d96388ac0008af2f000000001976a914fd270b1ee6abcaea97fea7ad0402e8bd8ad6d77c88ac02473044022047ac8e878352d3ebbde1c94ce3a10d057c24175747116f8288e5d794d12d482f0220217f36a485cae903c713331d877c1f64677e3622ad4010726870540656fe9dcb012103ad1d8e89212f0b92c74d23bb710c00662ad1470198ac48c43f7d6f93a2a2687392040000",
+         "ef48d9d0f595052e0f8cdcf825f7a5e50b6a388a81f206f3f4846e5ecd7a0c23", true}};
+    uint256 txid, txid2;
+    char hex[BTC_TXID_HEX_SIZE];
+    btc_tx* tx;
+    char* tx_hex;
+
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        u_assert_int_eq(btc_tx_from_hex(tests[i].hex, &tx), BTC_OK);
+        u_assert_int_eq(btc_tx_has_witness(tx), tests[i].has_witness);
+        btc_tx_hash(tx, txid);
+        u_assert_int_eq(btc_txid_to_hex(txid, hex, sizeof(hex)), BTC_OK);
+        u_assert_str_eq(hex, tests[i].txid);
+        u_assert_int_eq(btc_txid_from_hex(hex, txid2), BTC_OK);
+        u_assert_mem_eq(txid, txid2, sizeof(txid));
+        u_assert_int_eq(btc_tx_to_hex(tx, &tx_hex), BTC_OK);
+        u_assert_str_eq(tx_hex, tests[i].hex);
+
+        /* one character more, one byte more, one of both less, a wrong character, upper case */
+        const size_t len = strlen(tx_hex);
+        char* changed = btc_malloc(len + 3);
+        strcpy(changed, tx_hex);
+        strcpy(changed + len, "0");
+        u_assert_int_eq(tx_hex_is_refused(changed), 1);
+        strcpy(changed + len, "00");
+        u_assert_int_eq(tx_hex_is_refused(changed), 1);
+        changed[len - 1] = 0;
+        u_assert_int_eq(tx_hex_is_refused(changed), 1);
+        changed[len - 2] = 0;
+        u_assert_int_eq(tx_hex_is_refused(changed), 1);
+        strcpy(changed, tx_hex);
+        changed[len / 2] = 'g';
+        u_assert_int_eq(tx_hex_is_refused(changed), 1);
+        strcpy(changed, tx_hex);
+        for (size_t j = 0; j < len; j++)
+            if (changed[j] >= 'a')
+                changed[j] -= 'a' - 'A';
+        btc_tx* upper;
+        u_assert_int_eq(btc_tx_from_hex(changed, &upper), BTC_OK);
+        btc_tx_hash(upper, txid2);
+        u_assert_mem_eq(txid, txid2, sizeof(txid));
+        btc_tx_free(upper);
+        btc_free(changed);
+        btc_free(tx_hex);
+        btc_tx_free(tx);
+    }
+
+    u_assert_int_eq(tx_hex_is_refused(""), 1);
+    u_assert_int_eq(tx_hex_is_refused(" "), 1);
+    u_assert_int_eq(btc_tx_from_hex(NULL, &tx), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_is_null(tx);
+    u_assert_int_eq(btc_tx_from_hex(tests[0].hex, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_tx_to_hex(NULL, &tx_hex), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_is_null(tx_hex);
+
+    /* txids */
+    static const uint256 zero = {0};
+    static const char* invalid[] = {
+        "",
+        "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33",
+        "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b0",
+        "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33g",
+        "0x5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        memset(txid, 1, sizeof(txid));
+        u_assert_int_eq(btc_txid_from_hex(invalid[i], txid), BTC_ERR_INVALID_DATA);
+        u_assert_mem_eq(txid, zero, sizeof(txid));
+    }
+    u_assert_int_eq(btc_txid_from_hex(NULL, txid), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_txid_from_hex(tests[0].txid, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_txid_to_hex(txid, hex, sizeof(hex) - 1), BTC_ERR_BUFFER_TOO_SMALL);
+    u_assert_str_eq(hex, "");
+    u_assert_int_eq(btc_txid_to_hex(txid, hex, 0), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_txid_to_hex(NULL, hex, sizeof(hex)), BTC_ERR_INVALID_ARGUMENT);
+}
