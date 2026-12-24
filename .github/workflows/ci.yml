@@ -235,6 +235,7 @@ jobs:
         working-directory: build
         env:
           VALGRIND_TOOLTESTS: 1
+          VALGRIND_OPTS: --quiet # only errors, because tooltests_wallet.py compares stderr
         run: |
           python3 ../tooltests.py
           python3 ../net/test/tooltests_net.py
