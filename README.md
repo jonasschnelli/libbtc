@@ -283,19 +283,35 @@ This installs the libraries, their headers, the CLI tools and a `.pc` file for p
 
 ### Cross-compiling
 
-The `depends/` system builds libevent for another target. Build it for the target host, then point CMake at the result, for example for 64-bit Windows:
+The core has no dependencies, so it only needs the compiler for the other system, here for 64-bit ARM Linux:
 
 ```
-make -C depends HOST=x86_64-w64-mingw32
-cmake -S . -B build-win64 \
-    -DWITH_NET=ON \
-    -DCMAKE_SYSTEM_NAME=Windows \
-    -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
-    -DCMAKE_FIND_ROOT_PATH="$PWD/depends/x86_64-w64-mingw32" \
-    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY \
-    -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY
-cmake --build build-win64 -j
+cmake -S . -B build-arm64 \
+    -DCMAKE_SYSTEM_NAME=Linux \
+    -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+    -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc
+cmake --build build-arm64 -j
 ```
+
+`WITH_NET=ON` also needs libevent for that system. Build it first:
+
+```
+git clone --depth 1 --branch release-2.1.13-stable https://github.com/libevent/libevent build-libevent/src
+cmake -S build-libevent/src -B build-libevent/build \
+    -DCMAKE_SYSTEM_NAME=Linux \
+    -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+    -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc \
+    -DCMAKE_INSTALL_PREFIX="$PWD/build-libevent/arm64" \
+    -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+    -DEVENT__LIBRARY_TYPE=STATIC \
+    -DEVENT__DISABLE_OPENSSL=ON \
+    -DEVENT__DISABLE_TESTS=ON \
+    -DEVENT__DISABLE_SAMPLES=ON \
+    -DEVENT__DISABLE_BENCHMARK=ON
+cmake --build build-libevent/build -j --target install
+```
+
+Then add `-DWITH_NET=ON -DCMAKE_PREFIX_PATH="$PWD/build-libevent/arm64"` to the first command. For Windows, use `-DCMAKE_SYSTEM_NAME=Windows` and `x86_64-w64-mingw32-gcc`, but without `WITH_NET`: networking [isn't supported there](doc/architecture.md#platforms).
 
 The bitcointool CLI
 -------------------

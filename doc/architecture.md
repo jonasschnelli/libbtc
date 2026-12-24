@@ -43,7 +43,7 @@ include/btc/ src/ tools/ test/ fuzz/ bench/      the core and bitcointool
 net/     include/btc/ src/ tools/ test/ fuzz/    btc_net, bitcoin-send-tx and bitcoin-spv
 wallet/  include/btc/ src/ test/                 btc_wallet
 apps/                                            programs that connect the parts, none yet
-contrib/ depends/ doc/                           for all parts
+contrib/ doc/                                    for all parts
 ```
 
 For an application, all headers are in `<btc/...>`, no matter which part they belong to. `test/` and `fuzz/` also have a few files that the tests of all parts share.
