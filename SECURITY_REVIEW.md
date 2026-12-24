@@ -108,7 +108,7 @@ What an SPV client can't do: it can't check if a transaction is valid, only that
 
 What is missing:
 
-* **The last checkpoint is block 403,200 from 2016**, and there is no minimum for the total work. If all peers of a new client belong to an attacker, a chain with a low difficulty that starts there is accepted. An honest peer is enough to prevent it, because its chain has more work.
+* **There is no minimum for the total work.** The last checkpoint is block 967,680 from September 2026, so an attacker has to start with the difficulty of that time. That helps less with every year without a new one. If all peers of a new client belong to an attacker, their chain is accepted, as long as its difficulty follows the rules. An honest peer is enough to prevent it, because its chain has more work.
 * There is no diversity of peers (M-21). An attacker who controls all of them can hide new blocks.
 * Forks longer than about 144 blocks aren't followed. The application isn't told that a block isn't part of the best chain any more, it has to compare the chain itself.
 * The connection isn't encrypted, BIP324 is missing.
@@ -194,7 +194,7 @@ Start parsing 1 transactions...  sync_transaction(pos=0): vin=1 vout=1 value=210
 **Fix:** compute the merkle root (txids, double-SHA256 tree, including the CVE-2012-2459 duplicate-leaf check) and reject the block if it differs. Only accept blocks that were requested, and only from the peer they were requested from. Check that the payload length equals the bytes consumed.
 
 ### C-2 Headers are accepted without proof-of-work; the chain with the most headers wins  **[PoC ✔]**
-> **Status: ✅ Fixed.** Every header needs a valid proof of work and exactly the difficulty that the consensus rules demand. Its time is checked (median of the last 11 blocks, at most 2 hours in the future), and the checkpoints. The chain with the most work wins. The rules were checked with 578,144 headers of the main chain (from the last checkpoint, 403,200, to height 981,344). Headers can only be compared with the last ~144 ones, so a longer reorganization is not possible
+> **Status: ✅ Fixed.** Every header needs a valid proof of work and exactly the difficulty that the consensus rules demand. Its time is checked (median of the last 11 blocks, at most 2 hours in the future), and the checkpoints. The chain with the most work wins. The rules were checked with 578,144 headers of the main chain (from the last checkpoint at that time, 403,200, to height 981,344). Headers can only be compared with the last ~144 ones, so a longer reorganization is not possible
 
 **Where:** [headersdb_file.c:236-248](https://github.com/libbtc/libbtc/blob/92c44b2050/src/headersdb_file.c#L236-L248) (`/* TODO: check claimed PoW */`, `/* TODO: ... most work (instead of height) */`)
 

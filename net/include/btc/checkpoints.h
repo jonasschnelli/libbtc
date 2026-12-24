@@ -21,7 +21,7 @@ typedef struct btc_checkpoint_ {
 } btc_checkpoint;
 
 /* the first one is the genesis block. The size is part of the type, so that sizeof works */
-LIBBTC_API extern const btc_checkpoint btc_mainnet_checkpoint_array[21];
+LIBBTC_API extern const btc_checkpoint btc_mainnet_checkpoint_array[49];
 
 LIBBTC_END_DECL
 

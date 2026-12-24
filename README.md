@@ -480,7 +480,7 @@ Only one of its transactions, with its raw data:
 
     ./bitcoin-spv getblock 170 f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16
 
-A hash is enough to get the block directly. So is a height up to the last checkpoint (403,200) on mainnet. A later height needs the headers: the first time, downloading them to `headers.db` takes a few minutes. Only the result goes to stdout, the progress and errors go to stderr. The transaction has to be in this block, the P2P network can't search for it.
+A hash is enough to get the block directly. So is a height up to the last checkpoint (967,680) on mainnet. A later height needs the headers: the first time, downloading them to `headers.db` takes a few minutes. Only the result goes to stdout, the progress and errors go to stderr. The transaction has to be in this block, the P2P network can't search for it.
 
 License
 -------

@@ -434,7 +434,11 @@ static void mainnet_header(int i, btc_block_header* header)
 void test_headersdb_checkpoint(void)
 {
     const size_t count = sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]);
-    const btc_checkpoint* last = &btc_mainnet_checkpoint_array[count - 1];
+    const btc_checkpoint* start = NULL; /* the one in front of mainnet_headers */
+    for (size_t i = 0; i < count; i++)
+        if (btc_mainnet_checkpoint_array[i].height == 403200)
+            start = &btc_mainnet_checkpoint_array[i];
+    u_assert_int_eq(start != NULL, true);
     btc_block_header real[3];
     uint256 hash;
     for (int i = 0; i < 3; i++)
@@ -444,23 +448,23 @@ void test_headersdb_checkpoint(void)
     void* db = hdb->init(&btc_chainparams_main, false);
     u_assert_int_eq(hdb->load(db, test_path), true);
     u_assert_int_eq(connect_hdr(db, &real[0]), BTC_HEADER_NO_PARENT);
-    btc_checkpoint odd = *last; /* the difficulty of the next headers would be unknown */
+    btc_checkpoint odd = *start; /* the difficulty of the next headers would be unknown */
     odd.height++;
     u_assert_int_eq(hdb->set_checkpoint_start(db, &odd), false);
-    u_assert_int_eq(hdb->set_checkpoint_start(db, last), true);
+    u_assert_int_eq(hdb->set_checkpoint_start(db, start), true);
     u_assert_int_eq(hdb->has_checkpoint_start(db), true);
-    u_assert_int_eq(hdb->getchaintip(db)->height, last->height);
+    u_assert_int_eq(hdb->getchaintip(db)->height, start->height);
     u_assert_int_eq(hdb->find(db, btc_chainparams_main.genesisblockhash) == NULL, true);
     for (int i = 0; i < 3; i++)
         u_assert_int_eq(connect_hdr(db, &real[i]), BTC_HEADER_CONNECTED);
-    u_assert_int_eq(hdb->getchaintip(db)->height, last->height + 3);
-    u_assert_int_eq(hdb->set_checkpoint_start(db, last), false); /* too late */
+    u_assert_int_eq(hdb->getchaintip(db)->height, start->height + 3);
+    u_assert_int_eq(hdb->set_checkpoint_start(db, start), false); /* too late */
     hdb->free(db);
 
     /* the file doesn't contain the checkpoint, only what comes after it */
     db = hdb->init(&btc_chainparams_main, false);
     u_assert_int_eq(hdb->load(db, test_path), true);
-    u_assert_int_eq(hdb->getchaintip(db)->height, last->height + 3);
+    u_assert_int_eq(hdb->getchaintip(db)->height, start->height + 3);
     u_assert_int_eq(hdb->has_checkpoint_start(db), true);
     hdb->free(db);
     unlink(test_path);
