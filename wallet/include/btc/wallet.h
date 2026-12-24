@@ -1,133 +1,174 @@
-/*
+/**********************************************************************
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
 
- The MIT License (MIT)
+/* A wallet for receiving bitcoins, stored in a SQLite file. It can't spend them yet.
 
- Copyright (c) 2016 Jonas Schnelli
+   It has one master key and gives out P2WPKH addresses (bc1q...) with the keys m/84h/0h/0h/0/i of BIP84, or
+   m/84h/1h/0h/0/i on test networks. The application adds complete blocks, one after the other. The wallet stores
+   the transactions that pay to its keys or spend from them, and forgets the rest:
 
- Permission is hereby granted, free of charge, to any person obtaining
- a copy of this software and associated documentation files (the "Software"),
- to deal in the Software without restriction, including without limitation
- the rights to use, copy, modify, merge, publish, distribute, sublicense,
- and/or sell copies of the Software, and to permit persons to whom the
- Software is furnished to do so, subject to the following conditions:
+   btc_wallet* wallet;
+   char address[BTC_ADDRESS_MAX_SIZE];
+   btc_error error = btc_wallet_create("wallet.db", &btc_chainparams_main, &wallet);
+   if (!error)
+       error = btc_wallet_get_new_address(wallet, address, sizeof(address));
+   ... btc_wallet_add_block(wallet, height, &header, txs) ...
+   btc_wallet_close(wallet);
 
- The above copyright notice and this permission notice shall be included
- in all copies or substantial portions of the Software.
+   THE MASTER KEY IS STORED IN PLAIN TEXT. Everybody who can read the file can spend the bitcoins. Only the user
+   who has created the file has access to it (mode 0600, not on Windows), but it isn't encrypted.
 
- THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
- OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
- THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES
- OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- OTHER DEALINGS IN THE SOFTWARE.
-
- */
+   Only one program can use a file at a time. A wallet object must not be used by several threads at once. */
 
 #ifndef __LIBBTC_WALLET_H__
 #define __LIBBTC_WALLET_H__
 
+#include <btc/address.h>
+#include <btc/base58.h>
 #include <btc/bip32.h>
-#include <btc/blockchain.h>
+#include <btc/block.h>
 #include <btc/btc.h>
-#include <btc/buffer.h>
+#include <btc/chainparams.h>
+#include <btc/error.h>
 #include <btc/tx.h>
+#include <btc/vector.h>
 
 LIBBTC_BEGIN_DECL
 
-/** single key/value record */
-typedef struct btc_wallet {
-    FILE* dbfile;
-    btc_hdnode* masterkey;
-    uint32_t next_childindex; // cached next child index
-    const btc_chainparams* chain;
-    uint32_t bestblockheight;
-    vector* spends;
+/* The wallet also watches this number of keys after the last address it has given out. An address can be missing
+   in the file if it is an old backup */
+#define BTC_WALLET_LOOKUP_WINDOW 100
 
-    /* use binary trees for in-memory mapping for wtxs, keys */
-    void* wtxes_rbtree;
-    void* hdkeys_rbtree;
-} btc_wallet;
+/* The number of blocks that can be undone. Older ones are forgotten, but not their transactions */
+#define BTC_WALLET_MAX_REORG 1000
 
-typedef struct btc_wtx_ {
-    uint256 tx_hash_cache;
+typedef struct btc_wallet_ btc_wallet;
+
+/* =================================== */
+/* FILE */
+/* =================================== */
+
+/* If one of these functions fails, wallet_out is NULL. Every wallet has to be closed. */
+
+//! create a wallet with a new random master key. The file must not exist: BTC_ERR_FILE_EXISTS
+LIBBTC_API btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, btc_wallet** wallet_out);
+
+//! The same with an existing master key, which needs its private key: BTC_ERR_NO_KEY. birthday is the time when it was
+//! created, as seconds since 1970. No earlier block is searched for its transactions. 0 if it isn't known
+LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, btc_wallet** wallet_out);
+
+//! open an existing wallet
+//! - BTC_ERR_FILE: the file doesn't exist or can't be used
+//! - BTC_ERR_FILE_IN_USE: another program has opened it
+//! - BTC_ERR_INVALID_DATA: it isn't a wallet, or it is damaged
+//! - BTC_ERR_WRONG_NETWORK, BTC_ERR_NEWER_VERSION
+LIBBTC_API btc_error btc_wallet_open(const char* path, const btc_chainparams* chain, btc_wallet** wallet_out);
+
+//! write everything and free the wallet, also after an error. NULL is allowed
+LIBBTC_API btc_error btc_wallet_close(btc_wallet* wallet);
+
+//! Write the last blocks to the disk. The wallet does it itself when it closes, for each new address, for each block
+//! with a transaction for it, and after a few seconds
+LIBBTC_API btc_error btc_wallet_flush(btc_wallet* wallet);
+
+/* =================================== */
+/* ADDRESSES */
+/* =================================== */
+
+//! The next address that was never used. It is on the disk before this function returns, so the same address is never
+//! returned twice. address_size: BTC_ADDRESS_MAX_SIZE is always enough
+LIBBTC_API btc_error btc_wallet_get_new_address(btc_wallet* wallet, char* address_out, size_t address_size);
+
+typedef struct btc_wallet_address_ {
+    uint32_t index; /* the last number of the path */
+    char address[BTC_ADDRESS_MAX_SIZE];
+    int64_t received; /* in total, including what was spent */
+} btc_wallet_address;
+
+//! all addresses that were given out, starting with the first one. Free the list with btc_free. It is NULL if it is empty
+LIBBTC_API btc_error btc_wallet_get_addresses(btc_wallet* wallet, btc_wallet_address** addresses_out, size_t* count_out);
+
+/* =================================== */
+/* BLOCKS */
+/* =================================== */
+
+typedef struct btc_wallet_block_ {
     uint32_t height;
-    btc_tx* tx;
-} btc_wtx;
+    uint256 hash;
+    uint32_t timestamp;
+} btc_wallet_block;
 
-typedef struct btc_wallet_hdnode_ {
-    uint160 pubkeyhash;
-    btc_hdnode* hdnode;
-} btc_wallet_hdnode;
+//! the last block that was added
+//! BTC_ERR_NOT_FOUND: there is none. Start with the first block with a time >= btc_wallet_get_scan_start_time
+LIBBTC_API btc_error btc_wallet_get_last_block(btc_wallet* wallet, btc_wallet_block* block_out);
 
-typedef struct btc_output_ {
-    uint32_t i;
-    btc_wtx* wtx;
-} btc_output;
+//! 2 hours before the master key was created, because the time in a block can be wrong
+LIBBTC_API uint32_t btc_wallet_get_scan_start_time(const btc_wallet* wallet);
 
-/** wallet transaction (wtx) functions */
-LIBBTC_API btc_wtx* btc_wallet_wtx_new(void);
-LIBBTC_API void btc_wallet_wtx_free(btc_wtx* wtx);
-LIBBTC_API void btc_wallet_wtx_serialize(cstring* s, const btc_wtx* wtx);
-LIBBTC_API bool btc_wallet_wtx_deserialize(btc_wtx* wtx, struct const_buffer* buf);
-/** ------------------------------------ */
+//! Add the next block of the chain with all its transactions (btc_tx). The wallet doesn't check the proof of work and
+//! the merkle root, so only add blocks from a source that does, like the block scanner of btc_net.
+//! After an error, nothing of this block is stored. If it wasn't one of the first two, the blocks since the last flush can
+//! be missing too, so ask for the last block again:
+//! - BTC_ERR_INVALID_ARGUMENT: the block doesn't follow the last one. See btc_wallet_follow_chain
+//! - BTC_ERR_INVALID_AMOUNT: an output for the wallet has an impossible amount
+//! - BTC_ERR_FILE, BTC_ERR_INVALID_DATA
+LIBBTC_API btc_error btc_wallet_add_block(btc_wallet* wallet, uint32_t height, const btc_block_header* header, const vector* txs);
 
-/** wallet hdnode (wallet_hdnode) functions */
-LIBBTC_API btc_wallet_hdnode* btc_wallet_hdnode_new(void);
-LIBBTC_API void btc_wallet_hdnode_free(btc_wallet_hdnode* whdnode);
-LIBBTC_API void btc_wallet_hdnode_serialize(cstring* s, const btc_chainparams* params, const btc_wallet_hdnode* whdnode);
-LIBBTC_API bool btc_wallet_hdnode_deserialize(btc_wallet_hdnode* whdnode, const btc_chainparams* params, struct const_buffer* buf);
-/** ------------------------------------ */
+//! returns the hash of a block of the best chain, or false if the height isn't known
+typedef bool (*btc_wallet_get_hash_cb)(void* ctx, uint32_t height, uint256 hash_out);
 
-/** wallet outputs (prev wtx + n) functions */
-LIBBTC_API btc_output* btc_wallet_output_new(void);
-LIBBTC_API void btc_wallet_output_free(btc_output* output);
-/** ------------------------------------ */
+//! Undo all blocks that aren't part of the best chain any more, after a reorganization. Their transactions are removed,
+//! and what they have spent is unspent again. Then continue with the block after btc_wallet_get_last_block.
+//! If all known blocks are different, the wallet starts from the beginning. If the chain only ends earlier, nothing changes
+//! undone_out: number of blocks, can be NULL
+LIBBTC_API btc_error btc_wallet_follow_chain(btc_wallet* wallet, uint32_t tip_height, btc_wallet_get_hash_cb get_hash, void* ctx, uint32_t* undone_out);
 
-LIBBTC_API btc_wallet* btc_wallet_new(const btc_chainparams* params);
-LIBBTC_API void btc_wallet_free(btc_wallet* wallet);
+//! forget all blocks and transactions, to search them again. The addresses stay
+LIBBTC_API btc_error btc_wallet_forget_blocks(btc_wallet* wallet);
 
-/** load the wallet, sets masterkey, sets next_childindex */
-LIBBTC_API bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool* created);
+/* =================================== */
+/* MONEY */
+/* =================================== */
 
-/** writes the wallet state to disk */
-LIBBTC_API bool btc_wallet_flush(btc_wallet* wallet);
+typedef struct btc_wallet_balance_ {
+    int64_t available; /* in satoshis, without the next one */
+    int64_t immature;  /* new coins from mining. They can be spent after 100 more blocks */
+} btc_wallet_balance;
 
-/** set the master key of new created wallet
- consuming app needs to ensure that we don't override exiting masterkeys */
-LIBBTC_API void btc_wallet_set_master_key_copy(btc_wallet* wallet, btc_hdnode* masterkey);
+LIBBTC_API btc_error btc_wallet_get_balance(btc_wallet* wallet, btc_wallet_balance* balance_out);
 
-/** derives the next child hdnode (memory is owned by the wallet) */
-LIBBTC_API btc_wallet_hdnode* btc_wallet_next_key(btc_wallet* wallet);
+typedef struct btc_wallet_output_ {
+    uint256 txid;
+    uint32_t n;
+    int64_t value;
+    char address[BTC_ADDRESS_MAX_SIZE];
+    uint32_t key_index;
+    uint32_t height; /* of the block with the transaction */
+    bool immature;
+    bool spent;
+    uint256 spent_by; /* the transaction that has spent it, or zeros */
+} btc_wallet_output;
 
-/** writes all available addresses (P2PKH) to the addr_out vector */
-LIBBTC_API void btc_wallet_get_addresses(btc_wallet* wallet, vector* addr_out);
+//! The outputs that belong to the wallet, in the order of the chain. Free the list with btc_free. It is NULL if it is empty
+LIBBTC_API btc_error btc_wallet_get_outputs(btc_wallet* wallet, bool with_spent, btc_wallet_output** outputs_out, size_t* count_out);
 
-/** searches after a hdnode by given P2PKH (base58(hash160)) address */
-LIBBTC_API btc_wallet_hdnode* btc_wallet_find_hdnode_byaddr(btc_wallet* wallet, const char* search_addr);
+typedef struct btc_wallet_tx_ {
+    uint256 txid;
+    uint32_t height;
+    uint32_t timestamp; /* of the block */
+    bool coinbase;
+    int64_t received; /* the outputs for the wallet */
+    int64_t spent;    /* the outputs of the wallet that it spends. The balance has changed by received - spent */
+} btc_wallet_tx;
 
-/** adds transaction to the wallet (hands over memory management) */
-LIBBTC_API bool btc_wallet_add_wtx_move(btc_wallet* wallet, btc_wtx* wtx);
+//! The transactions that belong to the wallet, in the order of the chain. Free the list with btc_free. It is NULL if it is empty
+LIBBTC_API btc_error btc_wallet_get_transactions(btc_wallet* wallet, btc_wallet_tx** txs_out, size_t* count_out);
 
-/** looks if a key with the hash160 (SHA256/RIPEMD) exists */
-LIBBTC_API bool btc_wallet_have_key(btc_wallet* wallet, uint160 hash160);
-
-/** gets credit from given transaction */
-LIBBTC_API int64_t btc_wallet_get_balance(btc_wallet* wallet);
-
-/** gets credit from given transaction */
-LIBBTC_API int64_t btc_wallet_wtx_get_credit(btc_wallet* wallet, btc_wtx* wtx);
-
-/** checks if a transaction outpoint is owned by the wallet */
-LIBBTC_API bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out);
-
-/** checks if a transaction outpoint is owned by the wallet */
-LIBBTC_API void btc_wallet_add_to_spent(btc_wallet* wallet, btc_wtx* wtx);
-LIBBTC_API bool btc_wallet_is_spent(btc_wallet* wallet, uint256 hash, uint32_t n);
-LIBBTC_API bool btc_wallet_get_unspent(btc_wallet* wallet, vector* unspents);
-
-/** checks a transaction or relevance to the wallet */
-LIBBTC_API void btc_wallet_check_transaction(void* ctx, btc_tx* tx, unsigned int pos, btc_blockindex* pindex);
+//! a complete transaction, free it with btc_tx_free. BTC_ERR_NOT_FOUND if it doesn't belong to the wallet
+LIBBTC_API btc_error btc_wallet_get_transaction(btc_wallet* wallet, const uint256 txid, btc_tx** tx_out);
 
 LIBBTC_END_DECL
 

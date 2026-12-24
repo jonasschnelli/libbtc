@@ -1,275 +1,1188 @@
 /**********************************************************************
- * Copyright (c) 2015 Jonas Schnelli                                  *
+ * Copyright (c) 2026 libbtc developers                               *
  * Distributed under the MIT software license, see the accompanying   *
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-/* wallet_utils.h needs POSIX functions, Linux hides them in strict C99. Has to be
-   the first line of code. */
-#define _DEFAULT_SOURCE 1
-
-#include <search.h>
-#include <unistd.h>
-
-#include <btc/base58.h>
-#include <btc/memory.h>
-#include <btc/utils.h>
 #include <btc/wallet.h>
 
-#include "../src/wallet_utils.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+#include <sqlite3.h>
+
+#include <btc/memory.h>
+#include <btc/script.h>
+#include <btc/utils.h>
+
+#include "alloc_count.h"
 #include "utest.h"
 
-static const char* wallettmpfile = "/tmp/dummy";
+#define WALLET_FILE "wallet_tests.db"
+#define COPY_FILE "wallet_tests_copy.db"
 
-void test_wallet(void)
+static const uint64_t BIRTHDAY = 1700000000;
+static const int64_t COIN = 100000000;
+
+/* =================================== */
+/* HELPERS */
+/* =================================== */
+
+static void remove_files(void)
 {
-    unlink(wallettmpfile);
-    btc_wallet* wallet = btc_wallet_new(&btc_chainparams_main);
-    int error;
-    bool created;
-    u_assert_int_eq(btc_wallet_load(wallet, wallettmpfile, &error, &created), true);
-
-    char* xpriv = "xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7";
-
-    btc_hdnode node;
-    btc_wallet_hdnode *node2, *node3;
-    bool suc = btc_hdnode_deserialize(xpriv, &btc_chainparams_main, &node);
-    u_assert_int_eq(suc, 1);
-    btc_wallet_set_master_key_copy(wallet, &node);
-
-    node2 = btc_wallet_next_key(wallet);
-
-    btc_wallet_free(wallet);
-
-    wallet = btc_wallet_new(&btc_chainparams_main);
-    u_assert_int_eq(btc_wallet_load(wallet, wallettmpfile, &error, &created), true);
-    node3 = btc_wallet_next_key(wallet);
-
-    // should not be equal because we autoincrementing child index
-    u_assert_int_eq(memcmp(node2->hdnode->private_key, node3->hdnode->private_key, sizeof(node2->hdnode->private_key)) != 0, 1);
-    btc_wallet_hdnode_free(node3);
-
-    // force to regenerate child 0
-    wallet->next_childindex = 0;
-    node3 = btc_wallet_next_key(wallet);
-    btc_wallet_hdnode_free(node3);
-    wallet->next_childindex = 0;
-    node3 = btc_wallet_next_key(wallet);
-
-    // now it should be equal
-    u_assert_int_eq(memcmp(node2->hdnode->private_key, node3->hdnode->private_key, sizeof(node2->hdnode->private_key)), 0);
-
-    uint160 hash160;
-
-    vector* addrs = vector_new(1, free);
-    btc_wallet_get_addresses(wallet, addrs);
-    u_assert_int_eq(addrs->len, 4);
-    u_assert_int_eq(strcmp(addrs->data[3], "1JQheacLPdM5ySCkrZkV66G2ApAXe1mqLj"), 0)
-        u_assert_int_eq(strcmp(addrs->data[0], "1LZaBnH11M2yN5ZNiK67yUbaspfX6XKmRr"), 0)
-
-            vector_free(addrs, true);
-    btc_wallet_flush(wallet);
-    btc_wallet_free(wallet);
-    btc_wallet_hdnode_free(node2);
-    btc_wallet_hdnode_free(node3);
-
-    wallet = btc_wallet_new(&btc_chainparams_main);
-    u_assert_int_eq(btc_wallet_load(wallet, wallettmpfile, &error, &created), true);
-    addrs = vector_new(1, free);
-    btc_wallet_get_addresses(wallet, addrs);
-
-    u_assert_int_eq(addrs->len, 4);
-    u_assert_int_eq(strcmp(addrs->data[3], "1JQheacLPdM5ySCkrZkV66G2ApAXe1mqLj"), 0)
-        u_assert_int_eq(strcmp(addrs->data[0], "1LZaBnH11M2yN5ZNiK67yUbaspfX6XKmRr"), 0)
-
-        // get a hdnode and compare
-        btc_wallet_hdnode* checknode = btc_wallet_find_hdnode_byaddr(wallet, addrs->data[0]);
-
-    hash160[0] = wallet->chain->b58prefix_pubkey_address;
-    btc_hdnode_get_hash160(checknode->hdnode, hash160 + 1);
-
-    size_t addrsize = 98;
-    char addr[addrsize];
-    btc_base58_encode_check(hash160, sizeof(uint160) + 1, addr, addrsize);
-    u_assert_int_eq(strcmp(addr, addrs->data[0]), 0);
-    vector_free(addrs, true);
-
-    // add some txes
-    static const char* hextx_coinbase = "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff6403c4210637e4b883e5bda9e7a59ee4bb99e9b1bc468ae3c311fe570bbbaadade4d0c6ae4fd009f2045e7808d8c569b1eb63ecdb802000000f09f909f0f4d696e6564206279206368656e626f000000000000000000000000000000000000000000000000c036008601bb734c95000000001976a914bef5a2f9a56a94aab12459f72ad9cf8cf19c7bbe88aca7525e3a";
-
-    static const char* hextx_ntx = "0100000001f48eef277d1338def6e6656b9226a82cb63b0591d15844e896fb875d95990edb000000006b483045022100ed3681313a3a52c1beb2f94f4cbba80d341652676463516cfd3e7fcfb00fdb8902201ff1acfba71bbb4436a990eac8f2ec3944a917859e2b02c9c113445147f23b9c0121021b8f3b66d044fabca1295e6ed16558909ebea941404ff376dcaec106cefe3526feffffff02e5b32400000000001976a91444d6af9359434935f1e9a0f43643eae59bf64d1388ace417541a030000001976a914d69367208e54bfdfa8ed1c77e4d8f6730b9777e388acb8210600";
-
-    // form coinbase tx
-    uint8_t tx_data[strlen(hextx_coinbase) / 2];
-    int outlen;
-    utils_hex_to_bin(hextx_coinbase, tx_data, strlen(hextx_coinbase), &outlen);
-    btc_wtx* wtx = btc_wallet_wtx_new();
-    btc_tx_deserialize(tx_data, outlen, wtx->tx, NULL, true);
-
-    // add coinbase tx
-    wtx->height = 0;
-    btc_wallet_add_wtx_move(wallet, wtx);
-
-    uint64_t amount = btc_wallet_wtx_get_credit(wallet, wtx);
-    u_assert_uint32_eq(amount, 0);
-    wallet->bestblockheight = 200;
-    amount = btc_wallet_wtx_get_credit(wallet, wtx);
-
-    u_assert_uint32_eq(amount, 2504815547);
-    btc_wallet_wtx_free(wtx);
-
-    // form normal tx
-    uint8_t tx_data_n[strlen(hextx_ntx) / 2];
-    utils_hex_to_bin(hextx_ntx, tx_data_n, strlen(hextx_ntx), &outlen);
-    wtx = btc_wallet_wtx_new();
-    btc_tx_deserialize(tx_data_n, outlen, wtx->tx, NULL, true);
-
-    // add normal tx
-    wtx->height = 0;
-    btc_wallet_add_wtx_move(wallet, wtx);
-
-    amount = btc_wallet_wtx_get_credit(wallet, wtx);
-    btc_wallet_wtx_free(wtx);
-
-    u_assert_uint32_eq(amount, 13326620644);
-
-    btc_wallet_flush(wallet);
-    btc_wallet_free(wallet);
-
-    wallet = btc_wallet_new(&btc_chainparams_main);
-    u_assert_int_eq(btc_wallet_load(wallet, wallettmpfile, &error, &created), true);
-
-    amount = btc_wallet_get_balance(wallet);
-
-    vector* unspents = vector_new(10, (void (*)(void*))btc_wallet_output_free);
-    btc_wallet_get_unspent(wallet, unspents);
-
-    amount = btc_wallet_get_balance(wallet);
-
-    unsigned int i;
-    unsigned int found = 0;
-    for (i = 0; i < unspents->len; i++) {
-        btc_output* output = unspents->data[i];
-        uint256 hash;
-        btc_tx_hash(output->wtx->tx, hash);
-        char str[65];
-        utils_bin_to_hex(hash, sizeof(hash), str);
-        utils_reverse_hex(str, 64);
-        if (strcmp(str, "963b8b8e2d2025b64fd8144557604e98d2fa67a5386f8a06597d810f27ab60d7") == 0)
-            found++;
-        if (strcmp(str, "b99c4c532643a376c440b3cc612ec2fd96c15d1f50a6c40b112e4fd0c880d661") == 0)
-            found++;
-    }
-    vector_free(unspents, true);
-    u_assert_int_eq(found, 2);
-
-    amount = btc_wallet_get_balance(wallet);
-    u_assert_uint32_eq(amount, 13326620644);
-    wallet->bestblockheight = 200;
-    amount = btc_wallet_get_balance(wallet);
-    u_assert_uint32_eq(amount, 13326620644 + 2504815547);
-
-    btc_wallet_free(wallet);
+    remove(WALLET_FILE);
+    remove(WALLET_FILE "-journal");
+    remove(COPY_FILE);
+    remove(COPY_FILE "-journal");
 }
 
-static bool can_load_wallet(const char* path)
+/* the seed of the test vectors in BIP84, "abandon abandon ... about" */
+static void get_master(btc_hdnode* master_out)
 {
-    int error;
-    bool created;
-    btc_wallet* wallet = btc_wallet_new(&btc_chainparams_main);
-    const bool ok = btc_wallet_load(wallet, path, &error, &created);
-    btc_wallet_free(wallet);
+    const uint8_t* seed = u_hex_to_uint8("5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc1"
+                                         "9a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4");
+    const bool ok = btc_hdnode_from_seed(seed, 64, master_out);
+    assert(ok);
+    (void)ok;
+}
+
+/* always the same keys, in a new file */
+static btc_wallet* create_wallet(void)
+{
+    btc_hdnode master;
+    btc_wallet* wallet = NULL;
+    remove_files();
+    get_master(&master);
+    const btc_error error = btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, BIRTHDAY, &wallet);
+    assert(!error && wallet);
+    (void)error;
+    return wallet;
+}
+
+/* false if it fails */
+static bool reopen(btc_wallet** wallet)
+{
+    return !btc_wallet_close(*wallet) && !btc_wallet_open(WALLET_FILE, &btc_chainparams_main, wallet);
+}
+
+/* what the file looks like if the program crashes right now */
+static bool copy_file(const char* from, const char* to)
+{
+    char buffer[4096];
+    size_t size;
+    FILE* in = fopen(from, "rb");
+    if (!in)
+        return false;
+    FILE* out = fopen(to, "wb");
+    assert(out);
+    while ((size = fread(buffer, 1, sizeof(buffer), in)) > 0) {
+        const size_t written = fwrite(buffer, 1, size, out);
+        assert(written == size);
+        (void)written;
+    }
+    fclose(in);
+    fclose(out);
+    return true;
+}
+
+/* run SQL without the wallet */
+static bool change_file(const char* sql)
+{
+    sqlite3* db;
+    bool ok = sqlite3_open(WALLET_FILE, &db) == SQLITE_OK;
+    ok = ok && sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK;
+    sqlite3_close(db);
     return ok;
 }
 
-/* the version in the file is a little endian number with 4 bytes */
-void test_wallet_file_version(void)
+static btc_error open_error(const btc_chainparams* chain)
 {
-    static const char* path = "wallet_version_test.db";
-    static const uint8_t expected[8] = {0xa8, 0xf0, 0x11, 0xc5, 0x01, 0x00, 0x00, 0x00};
-    uint8_t start[8] = {0};
+    btc_wallet* wallet = (btc_wallet*)&wallet; /* has to become NULL */
+    const btc_error error = btc_wallet_open(WALLET_FILE, chain, &wallet);
+    assert((error != BTC_OK) == (wallet == NULL));
+    btc_wallet_close(wallet);
+    return error;
+}
 
-    unlink(path);
-    u_assert_int_eq(can_load_wallet(path), true); /* creates it */
-    FILE* file = fopen(path, "rb");
-    u_assert_int_eq(file != NULL && fread(start, sizeof(start), 1, file) == 1, 1);
-    fclose(file);
-    u_assert_mem_eq(start, expected, sizeof(expected));
-    u_assert_int_eq(can_load_wallet(path), true);
+/* a block with transactions, they are added with the functions below */
+typedef struct test_block_ {
+    btc_block_header header;
+    vector* txs;
+} test_block;
 
-    /* a newer version is refused, no matter which of the bytes is different */
-    for (int i = 4; i < 8; i++) {
-        memcpy(start, expected, sizeof(start));
-        start[i] = 2;
-        file = fopen(path, "r+b");
-        u_assert_int_eq(file != NULL && fwrite(start, sizeof(start), 1, file) == 1, 1);
-        fclose(file);
-        u_assert_int_eq(can_load_wallet(path), false);
+static uint32_t next_nonce = 1;
+
+static void free_tx(void* tx)
+{
+    btc_tx_free(tx);
+}
+
+static btc_tx* add_tx(test_block* block)
+{
+    btc_tx* tx = btc_tx_new();
+    tx->locktime = next_nonce++; /* so that every txid is different */
+    vector_add(block->txs, tx);
+    return tx;
+}
+
+static void add_input(btc_tx* tx, const uint256 txid, uint32_t n)
+{
+    btc_tx_in* in = btc_tx_in_new();
+    memcpy(in->prevout.hash, txid, sizeof(uint256));
+    in->prevout.n = n;
+    in->script_sig = cstr_new_sz(1);
+    vector_add(tx->vin, in);
+}
+
+static void add_foreign_input(btc_tx* tx)
+{
+    uint256 txid;
+    memset(txid, 0x77, sizeof(txid));
+    add_input(tx, txid, next_nonce++);
+}
+
+/* pay to key m/84h/0h/0h/0/index of the wallet */
+static void pay_to_key(btc_tx* tx, uint32_t index, int64_t value)
+{
+    static btc_hdnode parent;
+    static bool has_parent = false;
+    uint8_t script[22] = {OP_0, 20};
+    if (!has_parent) {
+        btc_hdnode master;
+        get_master(&master);
+        const btc_error error = btc_hdnode_derive(&master, "m/84h/0h/0h/0", &parent);
+        assert(!error);
+        (void)error;
+        has_parent = true;
     }
-    unlink(path);
+    btc_hdnode node = parent;
+    const bool ok = btc_hdnode_public_ckd(&node, index);
+    assert(ok);
+    (void)ok;
+    btc_hdnode_get_hash160(&node, script + 2);
+    btc_tx_out* out = btc_tx_out_new();
+    out->value = value;
+    out->script_pubkey = cstr_new_buf(script, sizeof(script));
+    vector_add(tx->vout, out);
 }
 
-static int tree_freed;
-static int tree_compare(const void* a, const void* b)
+static void pay_to_others(btc_tx* tx, int64_t value)
 {
-    return *(const int*)a - *(const int*)b;
-}
-static void tree_free(void* key)
-{
-    tree_freed++;
-    btc_free(key);
+    uint160 hash;
+    memset(hash, 0x55, sizeof(hash));
+    btc_tx_add_p2pkh_hash160_out(tx, value, hash);
 }
 
-void test_wallet_tree_destroy(void)
+/* a block with only a coinbase transaction. prev can be NULL */
+static test_block* new_block(const test_block* prev)
 {
-    /* every key has to be freed exactly once, regardless of the C library */
-    static const int sizes[] = {0, 1, 2, 3, 100, 5000};
-    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
-        void* root = NULL;
-        for (int k = 0; k < sizes[i]; k++) {
-            int* key = btc_malloc(sizeof(int));
-            *key = (k * 7919) % 5003;
-            u_assert_int_eq(*(int**)tsearch(key, &root, tree_compare) == key, true);
-        }
-        tree_freed = 0;
-        tree_destroy(root, tree_free);
-        u_assert_int_eq(tree_freed, sizes[i]);
+    test_block* block = btc_calloc(1, sizeof(*block));
+    block->header.version = 4;
+    block->header.timestamp = (uint32_t)BIRTHDAY + next_nonce;
+    block->header.nonce = next_nonce++;
+    if (prev)
+        btc_block_header_hash(&prev->header, block->header.prev_block);
+    block->txs = vector_new(4, free_tx);
+    static const uint256 zero = {0};
+    btc_tx* coinbase = add_tx(block);
+    add_input(coinbase, zero, UINT32_MAX);
+    pay_to_others(coinbase, 3 * COIN);
+    return block;
+}
+
+static void free_block(void* data)
+{
+    test_block* block = data;
+    if (block)
+        vector_free(block->txs, true);
+    btc_free(block);
+}
+
+static btc_error add_block(btc_wallet* wallet, uint32_t height, const test_block* block)
+{
+    return btc_wallet_add_block(wallet, height, &block->header, block->txs);
+}
+
+/* add empty blocks after the last one of the chain (test_block), whose position is the height */
+static bool add_empty_blocks(btc_wallet* wallet, vector* chain, size_t count)
+{
+    for (size_t i = 0; i < count; i++) {
+        test_block* block = new_block(chain->len ? vector_idx(chain, chain->len - 1) : NULL);
+        vector_add(chain, block);
+        if (add_block(wallet, (uint32_t)chain->len - 1, block))
+            return false;
     }
+    return true;
 }
 
-void test_wallet_read_varlen(void)
+static bool get_chain_hash(void* ctx, uint32_t height, uint256 hash_out)
+{
+    const vector* chain = ctx;
+    return height < chain->len && btc_block_header_hash(&((const test_block*)vector_idx(chain, height))->header, hash_out);
+}
+
+static int64_t available(btc_wallet* wallet)
+{
+    btc_wallet_balance balance;
+    return btc_wallet_get_balance(wallet, &balance) ? -1 : balance.available;
+}
+
+static int64_t immature(btc_wallet* wallet)
+{
+    btc_wallet_balance balance;
+    return btc_wallet_get_balance(wallet, &balance) ? -1 : balance.immature;
+}
+
+/* -1 if there is no block */
+static int last_height(btc_wallet* wallet)
+{
+    btc_wallet_block block;
+    return btc_wallet_get_last_block(wallet, &block) ? -1 : (int)block.height;
+}
+
+static size_t count_txs(btc_wallet* wallet)
+{
+    btc_wallet_tx* txs;
+    size_t count;
+    if (btc_wallet_get_transactions(wallet, &txs, &count))
+        return SIZE_MAX;
+    btc_free(txs);
+    return count;
+}
+
+/* =================================== */
+/* FILE */
+/* =================================== */
+
+void test_wallet_create(void)
+{
+    btc_wallet* wallet;
+    char address[BTC_ADDRESS_MAX_SIZE], address2[BTC_ADDRESS_MAX_SIZE];
+    btc_wallet_block block;
+    remove_files();
+
+    /* every wallet has its own key */
+    const uint32_t now = (uint32_t)time(NULL);
+    u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_mem_eq(address, "bc1q", 4);
+    u_assert_int_eq(btc_wallet_get_scan_start_time(wallet) >= now - 7200, true);
+    u_assert_int_eq(btc_wallet_get_scan_start_time(wallet) <= (uint32_t)time(NULL) - 7200, true);
+    u_assert_int_eq(btc_wallet_get_last_block(wallet, &block), BTC_ERR_NOT_FOUND);
+    u_assert_int_eq(available(wallet) == 0 && immature(wallet) == 0, true);
+    u_assert_int_eq(btc_wallet_close(wallet), BTC_OK);
+
+    /* an existing file is never changed */
+    btc_wallet* second = wallet;
+    u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, &second), BTC_ERR_FILE_EXISTS);
+    u_assert_int_eq(second == NULL, true);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
+
+    u_assert_int_eq(btc_wallet_create(COPY_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address2, sizeof(address2)), BTC_OK);
+    u_assert_int_eq(strcmp(address, address2) != 0, true);
+    btc_wallet_close(wallet);
+
+    u_assert_int_eq(btc_wallet_create("no/such/directory/wallet.db", &btc_chainparams_main, &wallet), BTC_ERR_FILE);
+
+    /* a key without its private part, nothing is left behind */
+    btc_hdnode master;
+    get_master(&master);
+    btc_mem_zero(master.private_key, sizeof(master.private_key));
+    remove_files();
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, &wallet), BTC_ERR_NO_KEY);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+
+    /* a number that is too large for a key. The file was already created */
+    memset(master.private_key, 0xff, sizeof(master.private_key));
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, &wallet), BTC_ERR_INVALID_KEY);
+    u_assert_int_eq(wallet == NULL, true);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+
+    /* the start of the scan can't be negative */
+    get_master(&master);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 7199, &wallet), BTC_OK);
+    u_assert_uint32_eq(btc_wallet_get_scan_start_time(wallet), 0);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_open(void)
+{
+    remove_files();
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+    /* it wasn't created by the attempt */
+    FILE* file = fopen(WALLET_FILE, "rb");
+    u_assert_int_eq(file == NULL, true);
+
+    btc_wallet* wallet = create_wallet();
+    u_assert_uint32_eq(btc_wallet_get_scan_start_time(wallet), BIRTHDAY - 7200);
+    u_assert_int_eq(reopen(&wallet), true);
+    u_assert_uint32_eq(btc_wallet_get_scan_start_time(wallet), BIRTHDAY - 7200);
+    btc_wallet_close(wallet);
+
+    u_assert_int_eq(open_error(&btc_chainparams_test), BTC_ERR_WRONG_NETWORK);
+    u_assert_int_eq(open_error(&btc_chainparams_regtest), BTC_ERR_WRONG_NETWORK);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
+    u_assert_int_eq(btc_wallet_close(NULL), BTC_OK);
+    remove_files();
+}
+
+/* only the owner can read the file, whatever the umask is */
+void test_wallet_file_mode(void)
+{
+#ifndef _WIN32
+    struct stat info;
+    const mode_t old_mask = umask(0);
+    btc_wallet* wallet = create_wallet();
+    umask(old_mask);
+    u_assert_int_eq(stat(WALLET_FILE, &info), 0);
+    u_assert_int_eq(info.st_mode & 0777, 0600);
+
+    /* there is a journal while something is stored */
+    test_block* block = new_block(NULL);
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    u_assert_int_eq(stat(WALLET_FILE "-journal", &info), 0);
+    u_assert_int_eq(info.st_mode & 0777, 0600);
+    free_block(block);
+    btc_wallet_close(wallet);
+    remove_files();
+#endif
+}
+
+void test_wallet_locked(void)
+{
+    btc_wallet* wallet = create_wallet();
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE_IN_USE);
+    btc_wallet_close(wallet);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
+    remove_files();
+}
+
+void test_wallet_damaged_file(void)
 {
     static const struct {
-        const char* data;
-        size_t size;
-        bool ok;
-        uint32_t value;
+        const char* sql;
+        btc_error error;
     } tests[] = {
-        {"\x00", 1, true, 0},
-        {"\xfc", 1, true, 252},
-        {"\xfd\xfd\x00", 3, true, 253},
-        {"\xfe\x00\x00\x01\x00", 5, true, 0x10000},
-        {"\xfe\x00\x00\x00\x02", 5, true, BTC_MAX_SERIALIZED_SIZE},
-        {"\xfe\x01\x00\x00\x02", 5, false, 0},                 /* too large */
-        {"\xff\x00\x00\x00\x00\x01\x00\x00\x00", 9, false, 0}, /* too large */
-        {"\xfd\xfc\x00", 3, false, 0},                         /* not the shortest encoding */
-        {"\xfe\x00\x00\x01", 4, false, 0},                     /* incomplete */
-        {"", 0, false, 0}};
-    static const char* path = "wallet_varlen_test.db";
+        {"PRAGMA application_id = 0", BTC_ERR_INVALID_DATA},
+        {"PRAGMA user_version = 0", BTC_ERR_INVALID_DATA},
+        {"PRAGMA user_version = 2", BTC_ERR_NEWER_VERSION},
+        {"DELETE FROM meta WHERE key = 'genesis'", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM meta WHERE key = 'birthday'", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM meta WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 'many' WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = -1 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 2147483648 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
+        {"DROP TABLE secrets", BTC_ERR_INVALID_DATA},
+        {"DROP TABLE outputs", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_update; UPDATE secrets SET master = 'xprv'", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_delete; DELETE FROM secrets", BTC_ERR_INVALID_DATA},
+        {"INSERT INTO outputs (txid, n, value, key_index) VALUES (zeroblob(32), 0, 1, 0)", BTC_ERR_INVALID_DATA},
+        {"INSERT INTO blocks VALUES (-1, zeroblob(32), 0)", BTC_ERR_INVALID_DATA},
+        {"INSERT INTO blocks VALUES (4294967296, zeroblob(32), 0)", BTC_ERR_INVALID_DATA},
+    };
     for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
-        FILE* file = fopen(path, "w+b");
-        u_assert_int_eq(file != NULL, true);
-        u_assert_int_eq(fwrite(tests[i].data, 1, tests[i].size, file) == tests[i].size, true);
-        u_assert_int_eq(file_commit(file), true);
-        rewind(file);
-        uint32_t value = 1234;
-        u_assert_int_eq(read_varlen(&value, file), tests[i].ok);
-        u_assert_int_eq(value == tests[i].value, true);
-        /* and not a byte too much */
-        if (tests[i].ok)
-            u_assert_int_eq(ftell(file) == (long)tests[i].size, true);
-        fclose(file);
+        btc_wallet_close(create_wallet());
+        u_assert_int_eq(change_file(tests[i].sql), true);
+        const btc_error error = open_error(&btc_chainparams_main);
+        if (error != tests[i].error)
+            printf("%s\n", tests[i].sql);
+        u_assert_int_eq(error, tests[i].error);
     }
-    remove(path);
-    u_assert_int_eq(file_commit(NULL), false);
+
+    /* the key can't be changed or deleted by accident */
+    btc_wallet_close(create_wallet());
+    u_assert_int_eq(change_file("UPDATE secrets SET master = ''"), false);
+    u_assert_int_eq(change_file("DELETE FROM secrets"), false);
+    u_assert_int_eq(change_file("INSERT INTO secrets VALUES (1, '')"), false);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
+
+    /* other files */
+    remove_files();
+    FILE* file = fopen(WALLET_FILE, "wb");
+    fclose(file);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_INVALID_DATA);
+    file = fopen(WALLET_FILE, "wb");
+    for (int i = 0; i < 1000; i++)
+        fputs("not a wallet", file);
+    fclose(file);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_INVALID_DATA);
+
+    /* overwrite each page of the file, except the first one */
+    btc_wallet_close(create_wallet());
+    struct stat info;
+    u_assert_int_eq(stat(WALLET_FILE, &info), 0);
+    for (long offset = 4096; offset < (long)info.st_size; offset += 4096) {
+        btc_wallet_close(create_wallet());
+        file = fopen(WALLET_FILE, "r+b");
+        fseek(file, offset, SEEK_SET);
+        for (int i = 0; i < 4096; i++)
+            fputc(0xa5, file);
+        fclose(file);
+        u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_INVALID_DATA);
+    }
+    remove_files();
+}
+
+/* =================================== */
+/* ADDRESSES */
+/* =================================== */
+
+void test_wallet_addresses(void)
+{
+    btc_wallet* wallet = create_wallet();
+    btc_wallet_address* list;
+    size_t count;
+    char address[BTC_ADDRESS_MAX_SIZE];
+    u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+    u_assert_int_eq(list == NULL && count == 0, true);
+
+    /* the test vectors of BIP84 */
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_str_eq(address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+    u_assert_int_eq(reopen(&wallet), true);
+
+    /* no address is lost if the buffer is too small */
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, 42), BTC_ERR_BUFFER_TOO_SMALL);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, 0), BTC_ERR_BUFFER_TOO_SMALL);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, 43), BTC_OK);
+    u_assert_str_eq(address, "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g");
+
+    /* it is on the disk before we see it, also if the program crashes now */
+    u_assert_int_eq(copy_file(WALLET_FILE, COPY_FILE), true);
+    btc_wallet* copy;
+    u_assert_int_eq(btc_wallet_open(COPY_FILE, &btc_chainparams_main, &copy), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_addresses(copy, &list, &count), BTC_OK);
+    btc_free(list);
+    u_assert_int_eq(count, 2);
+    btc_wallet_close(copy);
+
+    test_block* block = new_block(NULL);
+    btc_tx* tx = add_tx(block);
+    add_foreign_input(tx);
+    pay_to_key(tx, 1, 5);
+    pay_to_key(tx, 1, 6);
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    free_block(block);
+    u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+    u_assert_int_eq(count, 2);
+    u_assert_uint32_eq(list[0].index, 0);
+    u_assert_str_eq(list[0].address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+    u_assert_int_eq(list[0].received == 0, true);
+    u_assert_uint32_eq(list[1].index, 1);
+    u_assert_str_eq(list[1].address, "bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g");
+    u_assert_int_eq(list[1].received == 11, true);
+    btc_free(list);
+    btc_wallet_close(wallet);
+
+    /* the other networks have another path */
+    btc_hdnode master;
+    get_master(&master);
+    remove_files();
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_test, &master, 0, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_str_eq(address, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl");
+    btc_wallet_close(wallet);
+    remove_files();
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_regtest, &master, 0, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_mem_eq(address, "bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9p", 38);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* =================================== */
+/* BLOCKS */
+/* =================================== */
+
+void test_wallet_receive_and_spend(void)
+{
+    btc_wallet* wallet = create_wallet();
+    btc_wallet_output* outputs;
+    btc_wallet_tx* txs;
+    size_t count;
+    uint256 txid1, txid2;
+
+    /* the first block can have any height */
+    test_block* block1 = new_block(NULL);
+    btc_tx* tx = add_tx(block1);
+    add_foreign_input(tx);
+    pay_to_others(tx, 7);
+    pay_to_key(tx, 0, 2 * COIN);
+    pay_to_key(tx, 3, 5 * COIN);
+    btc_tx_hash(tx, txid1);
+    /* spent in the same block that creates it */
+    btc_tx* spend = add_tx(block1);
+    add_foreign_input(spend);
+    add_input(spend, txid1, 2);
+    pay_to_others(spend, 4 * COIN);
+    pay_to_key(spend, 1, COIN);
+    btc_tx_hash(spend, txid2);
+    u_assert_int_eq(add_block(wallet, 800000, block1), BTC_OK);
+    u_assert_int_eq(last_height(wallet), 800000);
+    u_assert_int_eq(available(wallet) == 3 * COIN, true);
+
+    for (int i = 0; i < 2; i++) { /* before and after it was closed */
+        u_assert_int_eq(btc_wallet_get_outputs(wallet, true, &outputs, &count), BTC_OK);
+        u_assert_int_eq(count, 3);
+        u_assert_mem_eq(outputs[0].txid, txid1, 32);
+        u_assert_uint32_eq(outputs[0].n, 1);
+        u_assert_int_eq(outputs[0].value == 2 * COIN, true);
+        u_assert_str_eq(outputs[0].address, "bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu");
+        u_assert_uint32_eq(outputs[0].key_index, 0);
+        u_assert_uint32_eq(outputs[0].height, 800000);
+        u_assert_int_eq(outputs[0].spent || outputs[0].immature, false);
+        u_assert_uint32_eq(outputs[1].n, 2);
+        u_assert_uint32_eq(outputs[1].key_index, 3);
+        u_assert_int_eq(outputs[1].spent, true);
+        u_assert_mem_eq(outputs[1].spent_by, txid2, 32);
+        u_assert_mem_eq(outputs[2].txid, txid2, 32);
+        btc_free(outputs);
+        u_assert_int_eq(btc_wallet_get_outputs(wallet, false, &outputs, &count), BTC_OK);
+        u_assert_int_eq(count, 2);
+        u_assert_uint32_eq(outputs[0].n, 1);
+        u_assert_mem_eq(outputs[1].txid, txid2, 32);
+        btc_free(outputs);
+
+        u_assert_int_eq(btc_wallet_get_transactions(wallet, &txs, &count), BTC_OK);
+        u_assert_int_eq(count, 2);
+        u_assert_mem_eq(txs[0].txid, txid1, 32);
+        u_assert_uint32_eq(txs[0].height, 800000);
+        u_assert_uint32_eq(txs[0].timestamp, block1->header.timestamp);
+        u_assert_int_eq(txs[0].received == 7 * COIN && txs[0].spent == 0 && !txs[0].coinbase, true);
+        u_assert_mem_eq(txs[1].txid, txid2, 32);
+        u_assert_int_eq(txs[1].received == COIN && txs[1].spent == 5 * COIN, true);
+        btc_free(txs);
+        u_assert_int_eq(reopen(&wallet), true);
+    }
+
+    /* a transaction that only spends. Another output with the same txid isn't ours */
+    test_block* block2 = new_block(block1);
+    btc_tx* other = add_tx(block2);
+    add_input(other, txid1, 0);
+    pay_to_others(other, 1);
+    spend = add_tx(block2);
+    add_input(spend, txid1, 1);
+    add_input(spend, txid2, 1);
+    pay_to_others(spend, 3 * COIN);
+    u_assert_int_eq(add_block(wallet, 800001, block2), BTC_OK);
+    u_assert_int_eq(available(wallet) == 0, true);
+    u_assert_int_eq(btc_wallet_get_outputs(wallet, false, &outputs, &count), BTC_OK);
+    u_assert_int_eq(outputs == NULL && count == 0, true);
+    u_assert_int_eq(count_txs(wallet), 3);
+
+    /* the complete transaction is stored */
+    btc_tx* stored;
+    uint256 hash;
+    u_assert_int_eq(btc_wallet_get_transaction(wallet, txid2, &stored), BTC_OK);
+    btc_tx_hash(stored, hash);
+    u_assert_mem_eq(hash, txid2, 32);
+    u_assert_int_eq(stored->vin->len, 2);
+    btc_tx_free(stored);
+    btc_tx_hash(other, hash);
+    u_assert_int_eq(btc_wallet_get_transaction(wallet, hash, &stored), BTC_ERR_NOT_FOUND);
+    u_assert_int_eq(stored == NULL, true);
+
+    free_block(block1);
+    free_block(block2);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_coinbase(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(200, free_block);
+    test_block* block = new_block(NULL);
+    pay_to_key(vector_idx(block->txs, 0), 0, 3 * COIN);
+    btc_tx* tx = add_tx(block);
+    add_foreign_input(tx);
+    pay_to_key(tx, 0, 1);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    u_assert_int_eq(available(wallet) == 1 && immature(wallet) == 3 * COIN, true);
+
+    btc_wallet_output* outputs;
+    size_t count;
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 99), true);
+    u_assert_int_eq(available(wallet) == 1 && immature(wallet) == 3 * COIN, true);
+    u_assert_int_eq(btc_wallet_get_outputs(wallet, false, &outputs, &count), BTC_OK);
+    u_assert_int_eq(count == 2 && outputs[0].immature && !outputs[1].immature, true);
+    btc_free(outputs);
+
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 1), true);
+    u_assert_int_eq(available(wallet) == 3 * COIN + 1 && immature(wallet) == 0, true);
+    u_assert_int_eq(btc_wallet_get_outputs(wallet, false, &outputs, &count), BTC_OK);
+    u_assert_int_eq(count == 2 && !outputs[0].immature && !outputs[1].immature, true);
+    btc_free(outputs);
+
+    btc_wallet_tx* txs;
+    u_assert_int_eq(btc_wallet_get_transactions(wallet, &txs, &count), BTC_OK);
+    u_assert_int_eq(count == 2 && txs[0].coinbase && !txs[1].coinbase, true);
+    btc_free(txs);
+
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_block_order(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(8, free_block);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 3), true);
+    test_block* next = new_block(vector_idx(chain, 2));
+    test_block* wrong = new_block(vector_idx(chain, 1));
+    u_assert_int_eq(add_block(wallet, 4, next), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(add_block(wallet, 2, next), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(add_block(wallet, 3, wrong), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(add_block(wallet, 2, vector_idx(chain, 2)), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(last_height(wallet), 2);
+    u_assert_int_eq(add_block(wallet, 3, next), BTC_OK);
+
+    btc_wallet_block last;
+    uint256 hash;
+    u_assert_int_eq(reopen(&wallet), true);
+    u_assert_int_eq(btc_wallet_get_last_block(wallet, &last), BTC_OK);
+    btc_block_header_hash(&next->header, hash);
+    u_assert_uint32_eq(last.height, 3);
+    u_assert_uint32_eq(last.timestamp, next->header.timestamp);
+    u_assert_mem_eq(last.hash, hash, 32);
+    free_block(next);
+    free_block(wrong);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* open what would be left after a crash, and return its last height. -2 if that fails */
+static int height_after_crash(void)
+{
+    btc_wallet* copy;
+    remove(COPY_FILE);
+    remove(COPY_FILE "-journal");
+    copy_file(WALLET_FILE "-journal", COPY_FILE "-journal"); /* not always there */
+    if (!copy_file(WALLET_FILE, COPY_FILE) || btc_wallet_open(COPY_FILE, &btc_chainparams_main, &copy))
+        return -2;
+    const int height = last_height(copy);
+    btc_wallet_close(copy);
+    return height;
+}
+
+void test_wallet_flush(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(8, free_block);
+    u_assert_int_eq(btc_wallet_flush(wallet), BTC_OK);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 3), true);
+    u_assert_int_eq(btc_wallet_flush(wallet), BTC_OK);
+    u_assert_int_eq(height_after_crash(), 2);
+
+    /* a block with a transaction is stored at once, with those before it */
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 2), true);
+    test_block* block = new_block(vector_idx(chain, 4));
+    pay_to_key(vector_idx(block->txs, 0), 0, 1);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 5, block), BTC_OK);
+    u_assert_int_eq(height_after_crash(), 5);
+
+    /* so is a new address */
+    char address[BTC_ADDRESS_MAX_SIZE];
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 1), true);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_int_eq(height_after_crash(), 6);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* payments to addresses that this file doesn't know, because another copy of it has given them out */
+void test_wallet_lookup_window(void)
+{
+    btc_wallet* wallet = create_wallet();
+    btc_wallet_address* list;
+    size_t count;
+    char address[BTC_ADDRESS_MAX_SIZE];
+    test_block* block1 = new_block(NULL);
+    btc_tx* tx = add_tx(block1);
+    add_foreign_input(tx);
+    pay_to_key(tx, BTC_WALLET_LOOKUP_WINDOW, 1); /* one too far */
+    u_assert_int_eq(add_block(wallet, 0, block1), BTC_OK);
+    u_assert_int_eq(available(wallet) == 0, true);
+
+    /* each one is only in the window because of the next one */
+    test_block* block2 = new_block(block1);
+    tx = add_tx(block2);
+    add_foreign_input(tx);
+    pay_to_key(tx, 3 * BTC_WALLET_LOOKUP_WINDOW - 1, 4);
+    pay_to_key(tx, 2 * BTC_WALLET_LOOKUP_WINDOW - 1, 2);
+    tx = add_tx(block2);
+    add_foreign_input(tx);
+    pay_to_key(tx, BTC_WALLET_LOOKUP_WINDOW - 1, 1);
+    u_assert_int_eq(add_block(wallet, 1, block2), BTC_OK);
+    u_assert_int_eq(available(wallet) == 7, true);
+
+    /* the next address is behind them */
+    u_assert_int_eq(reopen(&wallet), true);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+    u_assert_int_eq(count, 3 * BTC_WALLET_LOOKUP_WINDOW + 1);
+    u_assert_str_eq(list[count - 1].address, address);
+    u_assert_int_eq(list[count - 2].received == 4, true);
+    btc_free(list);
+    free_block(block1);
+    free_block(block2);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* a block with an error changes nothing */
+void test_wallet_invalid_blocks(void)
+{
+    btc_wallet* wallet = create_wallet();
+    uint256 txid;
+    test_block* block1 = new_block(NULL);
+    btc_tx* tx = add_tx(block1);
+    add_foreign_input(tx);
+    pay_to_key(tx, 0, 5);
+    btc_tx_hash(tx, txid);
+    u_assert_int_eq(add_block(wallet, 10, block1), BTC_OK);
+
+    static const int64_t amounts[] = {-1, INT64_MIN, INT64_MAX, 21000000 * (int64_t)100000000 + 1};
+    for (size_t i = 0; i < sizeof(amounts) / sizeof(amounts[0]); i++) {
+        test_block* block2 = new_block(block1);
+        tx = add_tx(block2);
+        add_input(tx, txid, 0);
+        pay_to_key(tx, 50, 1);
+        pay_to_key(tx, 1, amounts[i]);
+        u_assert_int_eq(add_block(wallet, 11, block2), BTC_ERR_INVALID_AMOUNT);
+        free_block(block2);
+        u_assert_int_eq(last_height(wallet), 10);
+        u_assert_int_eq(available(wallet) == 5, true);
+        u_assert_int_eq(count_txs(wallet), 1);
+    }
+
+    /* spent twice, or the same transaction again */
+    test_block* block2 = new_block(block1);
+    for (int i = 0; i < 2; i++) {
+        tx = add_tx(block2);
+        add_input(tx, txid, 0);
+        pay_to_key(tx, 2, 1);
+    }
+    u_assert_int_eq(add_block(wallet, 11, block2), BTC_ERR_INVALID_DATA);
+    free_block(block2);
+    block2 = new_block(block1);
+    vector_add(block2->txs, vector_idx(block1->txs, 1));
+    u_assert_int_eq(add_block(wallet, 11, block2), BTC_ERR_INVALID_DATA);
+    vector_resize(block2->txs, 1); /* frees the transaction of block1 */
+    block1->txs->len = 1;
+    u_assert_int_eq(available(wallet) == 5, true);
+
+    /* the wallet still works, and none of the keys counts as used */
+    u_assert_int_eq(add_block(wallet, 11, block2), BTC_OK);
+    btc_wallet_address* list;
+    size_t count;
+    u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+    btc_free(list);
+    u_assert_int_eq(count, 1);
+    free_block(block1);
+    free_block(block2);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_reorg(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(16, free_block);
+    uint256 txid;
+    uint32_t undone = 99;
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 0, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 5), true);
+    test_block* block = new_block(vector_idx(chain, 4)); /* height 5 */
+    btc_tx* tx = add_tx(block);
+    add_foreign_input(tx);
+    pay_to_key(tx, 0, 5);
+    btc_tx_hash(tx, txid);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 5, block), BTC_OK);
+    block = new_block(block);
+    tx = add_tx(block);
+    add_input(tx, txid, 0);
+    pay_to_key(tx, 1, 3);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 6, block), BTC_OK);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 1), true);
+    u_assert_int_eq(available(wallet) == 3, true);
+
+    /* the same chain, or a shorter one */
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 7, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 4, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 0);
+    u_assert_int_eq(last_height(wallet), 7);
+
+    /* other blocks from height 6 on: the first payment is unspent again */
+    vector_resize(chain, 6);
+    vector_add(chain, new_block(vector_idx(chain, 5)));
+    vector_add(chain, new_block(vector_idx(chain, 6)));
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 7, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 2);
+    u_assert_int_eq(last_height(wallet), 5);
+    u_assert_int_eq(available(wallet) == 5, true);
+    u_assert_int_eq(count_txs(wallet), 1);
+    u_assert_int_eq(reopen(&wallet), true);
+    u_assert_int_eq(last_height(wallet), 5);
+    u_assert_int_eq(add_block(wallet, 6, vector_idx(chain, 6)), BTC_OK);
+    u_assert_int_eq(add_block(wallet, 7, vector_idx(chain, 7)), BTC_OK);
+
+    /* and now from height 5 on. The address stays used */
+    vector_resize(chain, 5);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, 1), false);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 5, get_chain_hash, chain, NULL), BTC_OK);
+    u_assert_int_eq(last_height(wallet), 4);
+    u_assert_int_eq(available(wallet) == 0, true);
+    u_assert_int_eq(count_txs(wallet), 0);
+    u_assert_int_eq(add_block(wallet, 5, vector_idx(chain, 5)), BTC_OK);
+    btc_wallet_address* list;
+    size_t count;
+    u_assert_int_eq(btc_wallet_get_addresses(wallet, &list, &count), BTC_OK);
+    btc_free(list);
+    u_assert_int_eq(count, 2);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+/* only some of the blocks are kept. If none of them is left, the wallet starts again */
+void test_wallet_reorg_everything(void)
+{
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(2000, free_block);
+    test_block* block = new_block(NULL);
+    pay_to_key(vector_idx(block->txs, 0), 0, 5);
+    vector_add(chain, block);
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    u_assert_int_eq(add_empty_blocks(wallet, chain, BTC_WALLET_MAX_REORG + 20), true);
+    u_assert_int_eq(available(wallet) == 5, true);
+
+    /* the oldest one that is still there: tip - BTC_WALLET_MAX_REORG */
+    uint32_t undone;
+    vector_resize(chain, 21);
+    vector_add(chain, new_block(vector_idx(chain, 20)));
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 21, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, BTC_WALLET_MAX_REORG);
+    u_assert_int_eq(last_height(wallet), 20);
+    u_assert_int_eq(immature(wallet) == 5, true); /* again */
+
+    vector_resize(chain, 20);
+    vector_add(chain, new_block(vector_idx(chain, 19)));
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 20, get_chain_hash, chain, &undone), BTC_OK);
+    u_assert_uint32_eq(undone, 1);
+    u_assert_int_eq(last_height(wallet), -1);
+    u_assert_int_eq(count_txs(wallet), 0);
+    u_assert_int_eq(add_block(wallet, 0, vector_idx(chain, 0)), BTC_OK);
+    u_assert_int_eq(immature(wallet) == 5, true);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_forget_blocks(void)
+{
+    btc_wallet* wallet = create_wallet();
+    char address[BTC_ADDRESS_MAX_SIZE], address2[BTC_ADDRESS_MAX_SIZE];
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    test_block* block = new_block(NULL);
+    btc_tx* tx = add_tx(block);
+    add_foreign_input(tx);
+    pay_to_key(tx, 0, 5);
+    u_assert_int_eq(add_block(wallet, 5, block), BTC_OK);
+    u_assert_int_eq(btc_wallet_forget_blocks(wallet), BTC_OK);
+    u_assert_int_eq(last_height(wallet), -1);
+    u_assert_int_eq(available(wallet) == 0, true);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address2, sizeof(address2)), BTC_OK);
+    u_assert_int_eq(strcmp(address, address2) != 0, true);
+    u_assert_int_eq(add_block(wallet, 5, block), BTC_OK);
+    u_assert_int_eq(available(wallet) == 5, true);
+
+    /* this one only spends */
+    uint256 txid;
+    btc_tx_hash(tx, txid);
+    test_block* block2 = new_block(block);
+    tx = add_tx(block2);
+    add_input(tx, txid, 0);
+    pay_to_others(tx, 4);
+    u_assert_int_eq(add_block(wallet, 6, block2), BTC_OK);
+    u_assert_int_eq(available(wallet) == 0, true);
+    u_assert_int_eq(count_txs(wallet), 2);
+    free_block(block2);
+    free_block(block);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_arguments(void)
+{
+    btc_wallet* wallet = create_wallet();
+    btc_wallet* other = NULL;
+    btc_hdnode master;
+    get_master(&master);
+    char address[BTC_ADDRESS_MAX_SIZE] = "x";
+    size_t count;
+    uint256 txid = {0};
+    test_block* block = new_block(NULL);
+    void* list;
+    u_assert_int_eq(btc_wallet_create(NULL, &btc_chainparams_main, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create("", &btc_chainparams_main, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create(COPY_FILE, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create(COPY_FILE, &btc_chainparams_main, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, NULL, 0, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, &master, UINT64_MAX, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_open(NULL, &btc_chainparams_main, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_open(WALLET_FILE, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_new_address(NULL, address, sizeof(address)), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_str_eq(address, "");
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, NULL, 100), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_addresses(wallet, NULL, &count), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_outputs(wallet, true, (btc_wallet_output**)&list, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_transactions(NULL, (btc_wallet_tx**)&list, &count), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_transaction(wallet, txid, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_balance(wallet, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_get_last_block(wallet, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_flush(NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_forget_blocks(NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_follow_chain(wallet, 0, NULL, NULL, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_add_block(wallet, 0, NULL, block->txs), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_add_block(wallet, 0, &block->header, NULL), BTC_ERR_INVALID_ARGUMENT);
+    free_block(block);
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
+void test_wallet_no_leaks(void)
+{
+    alloc_count_start();
+    test_wallet_receive_and_spend();
+    test_wallet_invalid_blocks();
+    test_wallet_reorg();
+    test_wallet_damaged_file();
+    const long in_use = alloc_count_in_use();
+    alloc_count_stop();
+    u_assert_int_eq((int)in_use, 0);
+}
+
+/* =================================== */
+/* RANDOM BLOCKS */
+/* =================================== */
+
+/* always the same numbers (xorshift) */
+static uint32_t random_state = 2463534242u;
+
+static uint32_t random_below(uint32_t limit)
+{
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 17;
+    random_state ^= random_state << 5;
+    return random_state % limit;
+}
+
+/* what the wallet should contain, without SQL: calculated from the whole chain every time */
+#define MODEL_MAX 4000
+typedef struct model_ {
+    btc_wallet_output outputs[MODEL_MAX];
+    size_t output_count;
+    btc_wallet_tx txs[MODEL_MAX];
+    size_t tx_count;
+} model;
+
+/* the test only pays to keys below this number */
+#define MODEL_KEYS 60
+
+static void build_model(model* m, const vector* chain, uint160* hashes)
+{
+    m->output_count = 0;
+    m->tx_count = 0;
+    for (size_t height = 0; height < chain->len; height++) {
+        const test_block* block = vector_idx(chain, height);
+        for (size_t t = 0; t < block->txs->len; t++) {
+            const btc_tx* tx = vector_idx(block->txs, t);
+            btc_wallet_tx entry;
+            bool relevant = false;
+            memset(&entry, 0, sizeof(entry));
+            btc_tx_hash(tx, entry.txid);
+            entry.height = (uint32_t)height;
+            entry.timestamp = block->header.timestamp;
+            entry.coinbase = t == 0;
+            for (size_t i = 0; i < tx->vin->len; i++) {
+                const btc_tx_in* in = vector_idx(tx->vin, i);
+                for (size_t o = 0; o < m->output_count; o++) {
+                    btc_wallet_output* out = &m->outputs[o];
+                    if (out->n != in->prevout.n || memcmp(out->txid, in->prevout.hash, 32) != 0)
+                        continue;
+                    out->spent = true;
+                    memcpy(out->spent_by, entry.txid, 32);
+                    entry.spent += out->value;
+                    relevant = true;
+                }
+            }
+            for (size_t n = 0; n < tx->vout->len; n++) {
+                const btc_tx_out* tx_out = vector_idx(tx->vout, n);
+                for (uint32_t k = 0; k < MODEL_KEYS; k++) {
+                    if (tx_out->script_pubkey->len != 22 || memcmp(tx_out->script_pubkey->str + 2, hashes[k], 20) != 0)
+                        continue;
+                    assert(m->output_count < MODEL_MAX);
+                    btc_wallet_output* out = &m->outputs[m->output_count++];
+                    memset(out, 0, sizeof(*out));
+                    memcpy(out->txid, entry.txid, 32);
+                    out->n = (uint32_t)n;
+                    out->value = tx_out->value;
+                    out->key_index = k;
+                    out->height = (uint32_t)height;
+                    out->immature = t == 0 && chain->len - height <= 100;
+                    entry.received += tx_out->value;
+                    relevant = true;
+                }
+            }
+            if (relevant) {
+                assert(m->tx_count < MODEL_MAX);
+                m->txs[m->tx_count++] = entry;
+            }
+        }
+    }
+}
+
+/* 0 if the wallet contains the same, otherwise a number that tells what is different */
+static int compare_with_model(btc_wallet* wallet, const model* m, size_t chain_length)
+{
+    btc_wallet_output* outputs;
+    btc_wallet_tx* txs;
+    size_t count, unspent = 0;
+    int64_t sums[2] = {0, 0};
+    int result = 0;
+    if (last_height(wallet) != (int)chain_length - 1)
+        return 1;
+    if (btc_wallet_get_outputs(wallet, true, &outputs, &count))
+        return 2;
+    if (count != m->output_count)
+        result = 3;
+    for (size_t i = 0; i < count && !result; i++) {
+        const btc_wallet_output *a = &outputs[i], *b = &m->outputs[i];
+        if (memcmp(a->txid, b->txid, 32) != 0 || a->n != b->n || a->value != b->value || a->key_index != b->key_index || a->height != b->height)
+            result = 4;
+        if (a->spent != b->spent || a->immature != b->immature || memcmp(a->spent_by, b->spent_by, 32) != 0)
+            result = 5;
+        if (!b->spent) {
+            sums[b->immature] += b->value;
+            unspent++;
+        }
+    }
+    btc_free(outputs);
+    if (result)
+        return result;
+    if (btc_wallet_get_outputs(wallet, false, &outputs, &count) || count != unspent)
+        return 6;
+    btc_free(outputs);
+    if (available(wallet) != sums[0] || immature(wallet) != sums[1])
+        return 7;
+    if (btc_wallet_get_transactions(wallet, &txs, &count))
+        return 8;
+    if (count != m->tx_count)
+        result = 9;
+    for (size_t i = 0; i < count && !result; i++) {
+        const btc_wallet_tx *a = &txs[i], *b = &m->txs[i];
+        if (memcmp(a->txid, b->txid, 32) != 0 || a->height != b->height || a->timestamp != b->timestamp || a->coinbase != b->coinbase ||
+            a->received != b->received || a->spent != b->spent)
+            result = 10;
+    }
+    btc_free(txs);
+    return result;
+}
+
+/* a block that pays to us and spends our outputs, also those of the same block */
+static test_block* random_block(const vector* chain, const model* m)
+{
+    test_block* block = new_block(chain->len ? vector_idx(chain, chain->len - 1) : NULL);
+    bool spent[MODEL_MAX] = {false};
+    if (random_below(4) == 0)
+        pay_to_key(vector_idx(block->txs, 0), random_below(MODEL_KEYS), 1 + random_below(1000000));
+    for (uint32_t count = random_below(4); count > 0; count--) {
+        btc_tx* tx = add_tx(block);
+        const btc_tx* previous = vector_idx(block->txs, block->txs->len - 2);
+        add_foreign_input(tx);
+        for (uint32_t i = random_below(4); i > 0 && m->output_count > 0; i--) {
+            const size_t o = random_below((uint32_t)m->output_count);
+            if (m->outputs[o].spent || spent[o])
+                continue;
+            spent[o] = true;
+            add_input(tx, m->outputs[o].txid, m->outputs[o].n);
+        }
+        /* only the next transaction can do this, so nothing is spent twice */
+        if (random_below(2) == 0 && previous->vout->len > 0) {
+            uint256 txid;
+            btc_tx_hash(previous, txid);
+            add_input(tx, txid, random_below((uint32_t)previous->vout->len));
+        }
+        for (uint32_t i = random_below(4); i > 0; i--) {
+            if (random_below(3) == 0)
+                pay_to_others(tx, random_below(1000));
+            else
+                pay_to_key(tx, random_below(MODEL_KEYS), random_below(1000000));
+        }
+    }
+    return block;
+}
+
+void test_wallet_random(void)
+{
+    static model m;
+    uint160 hashes[MODEL_KEYS];
+    btc_wallet* wallet = create_wallet();
+    vector* chain = vector_new(400, free_block);
+    btc_tx* tx = btc_tx_new();
+    for (uint32_t i = 0; i < MODEL_KEYS; i++) {
+        pay_to_key(tx, i, 0);
+        memcpy(hashes[i], ((btc_tx_out*)vector_idx(tx->vout, i))->script_pubkey->str + 2, 20);
+    }
+    btc_tx_free(tx);
+
+    for (int step = 0; step < 250; step++) {
+        const uint32_t action = random_below(20);
+        if (action == 0) {
+            u_assert_int_eq(reopen(&wallet), true);
+        } else if (action <= 2 && chain->len > 0) {
+            /* replace the last blocks by others, sometimes all of them */
+            const uint32_t depth = 1 + random_below(random_below(10) == 0 ? (uint32_t)chain->len : 5);
+            const size_t keep = depth < chain->len ? chain->len - depth : 0;
+            uint32_t undone;
+            const uint32_t expected = (uint32_t)(chain->len - keep);
+            vector_resize(chain, keep);
+            build_model(&m, chain, hashes);
+            vector_add(chain, random_block(chain, &m));
+            u_assert_int_eq(btc_wallet_follow_chain(wallet, (uint32_t)keep, get_chain_hash, chain, &undone), BTC_OK);
+            u_assert_uint32_eq(undone, expected);
+            u_assert_int_eq(add_block(wallet, (uint32_t)keep, vector_idx(chain, keep)), BTC_OK);
+        } else if (action == 3) {
+            u_assert_int_eq(add_empty_blocks(wallet, chain, random_below(60)), true);
+        } else {
+            vector_add(chain, random_block(chain, &m));
+            u_assert_int_eq(add_block(wallet, (uint32_t)chain->len - 1, vector_idx(chain, chain->len - 1)), BTC_OK);
+        }
+        build_model(&m, chain, hashes);
+        const int difference = compare_with_model(wallet, &m, chain->len);
+        if (difference)
+            printf("step %d\n", step);
+        u_assert_int_eq(difference, 0);
+    }
+    u_assert_int_eq(m.output_count > 20, true);
+    vector_free(chain, true);
+    btc_wallet_close(wallet);
+    remove_files();
 }

@@ -12,7 +12,7 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 |---|---|---|
 | `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
 | `libbtc_net`, P2P and SPV client | **Experimental.** It checks the proof of work and the transactions of every block. [What is missing](SECURITY_REVIEW.md#08-the-network-client) | [libevent](https://github.com/libevent/libevent) |
-| `libbtc_wallet` | **Experimental, not for real funds.** Balances don't work, keys are stored unencrypted | none |
+| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive, and stores the master key unencrypted. See [doc/wallet.md](doc/wallet.md) | [SQLite](https://sqlite.org) |
 | `bitcointool` and other tools | Examples | |
 
 The experimental parts are off by default, and each of them has its own directory, `net/` and `wallet/`. Everything else is the core. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
@@ -75,6 +75,7 @@ Documentation
 -------------
 
 * [doc/architecture.md](doc/architecture.md): the parts, how to link them, which functions to use, how to create a transaction, what the libraries need from the system, the supported platforms, and what changed for existing users
+* [doc/wallet.md](doc/wallet.md): what the wallet does, what is in its file, and what it can't do yet
 * [doc/regtest-walkthrough.md](doc/regtest-walkthrough.md): from the first key to the last spend with the command line tools, checked by Bitcoin Core
 * [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
 * [doc/fuzzing.md](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
@@ -89,13 +90,13 @@ This project uses [Claude](https://claude.com) Opus 5.6 or newer, to write and r
 Building
 --------
 
-libbtc is built with [CMake](https://cmake.org) (3.13 or newer) and a C99 compiler. libevent is needed only for the networking code (`WITH_NET`, off by default).
+libbtc is built with [CMake](https://cmake.org) (3.13 or newer) and a C99 compiler. libevent is needed only for the networking code (`WITH_NET`), and SQLite only for the wallet (`WITH_WALLET`). Both are off by default.
 
 ### Install dependencies
 
 #### macOS
 
-Install the Xcode command line tools and, with [Homebrew](https://brew.sh), CMake and libevent:
+Install the Xcode command line tools and, with [Homebrew](https://brew.sh), CMake and libevent (SQLite is part of macOS):
 
 ```
 xcode-select --install
@@ -107,19 +108,19 @@ The Homebrew build of CMake finds libraries installed with Homebrew automaticall
 #### Debian / Ubuntu
 
 ```
-sudo apt-get install build-essential cmake libevent-dev
+sudo apt-get install build-essential cmake libevent-dev libsqlite3-dev
 ```
 
 #### OpenBSD
 
 ```
-doas pkg_add cmake libevent
+doas pkg_add cmake libevent sqlite3
 ```
 
 #### FreeBSD
 
 ```
-pkg install cmake libevent
+pkg install cmake libevent sqlite3
 ```
 
 #### WebAssembly
@@ -164,7 +165,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | Option              | Default          | Description                                                         |
 |---------------------|------------------|---------------------------------------------------------------------|
 | `WITH_NET`          | `OFF`            | Build `libbtc_net`, the P2P and SPV client (experimental, requires libevent) |
-| `WITH_WALLET`       | `OFF`            | Build `libbtc_wallet` (experimental, not for real funds)            |
+| `WITH_WALLET`       | `OFF`            | Build `libbtc_wallet` (experimental, not for real funds, requires SQLite) |
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
 | `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |

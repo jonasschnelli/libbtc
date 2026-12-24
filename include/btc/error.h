@@ -30,6 +30,11 @@ typedef enum btc_error_ {
     BTC_ERR_SIGNING_FAILED,
     BTC_ERR_RANDOM,       /* the system has no random numbers */
     BTC_ERR_TX_TOO_LARGE, /* nodes don't relay a transaction with a weight of more than BTC_MAX_STANDARD_TX_WEIGHT */
+    BTC_ERR_NOT_FOUND,
+    BTC_ERR_FILE,          /* the file doesn't exist, or can't be read or written. Maybe the disk is full */
+    BTC_ERR_FILE_EXISTS,   /* nothing is overwritten */
+    BTC_ERR_FILE_IN_USE,   /* another program has locked it */
+    BTC_ERR_NEWER_VERSION, /* a newer version of libbtc has written it */
 } btc_error;
 
 //! a short description in English, without a capital letter and a full stop. Never NULL

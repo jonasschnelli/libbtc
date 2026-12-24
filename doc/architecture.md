@@ -9,6 +9,7 @@ libbtc is three libraries and a few example tools. This document explains where 
         |                             |
         |                             v
         |      btc_wallet          btc_net  ------> libevent
+        |          |  \----> SQLite   |
         |          |                  |
         v          v                  v
    +------------------------------------------+
@@ -26,12 +27,12 @@ libbtc is three libraries and a few example tools. This document explains where 
 |---|---|---|---|---|
 | `libbtc` | `btc`, always built | stable | the C library | Reviewed, fuzzed, tested with the official vectors of the BIPs |
 | `libbtc_net` | `btc_net`, `WITH_NET=ON` | **experimental** | `btc`, libevent | Checks everything a peer sends, tested against malicious peers. New and not used much yet. The API is going to change |
-| `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc` | **Not for real funds.** It is going to be rewritten |
+| `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc`, SQLite | **Not for real funds.** It can only receive, and the master key isn't encrypted. New, and not used much yet. See [wallet.md](wallet.md) |
 
 Three rules keep the parts independent:
 
 1. **The core knows nothing about the other two.** Nothing in `src/` includes a header of `btc_net` or `btc_wallet`, or has `#ifdef WITH_NET`. The core contains exactly the same code, whether the other two are built or not. It can even be built and tested if the directories `net/` and `wallet/` are deleted, and CI does that.
-2. **`btc_net` and `btc_wallet` don't know each other.** An application connects them: the network client calls a callback for every transaction, and the wallet offers a function that fits.
+2. **`btc_net` and `btc_wallet` don't know each other.** An application connects them: the block scanner of `btc_net` calls a callback for every block, and the wallet has a function that takes its header and its transactions.
 3. **The example tools use only the public API.** So they also show how to use it.
 
 ### Directories
@@ -57,9 +58,9 @@ For an application, all headers are in `<btc/...>`, no matter which part they be
 A default setting is a recommendation. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is still open in the networking and wallet code:
 
 * The network client was rewritten in large parts. It checks the proof of work and the transactions of every block, but it doesn't choose its peers carefully, and [some other things](../SECURITY_REVIEW.md#08-the-network-client) are missing.
-* **The wallet isn't safe.** It frees a transaction twice when it is added (H-1), and it stores all private keys unencrypted (H-3).
+* **The wallet is new.** It stores the master key unencrypted (H-3), and it can't spend yet.
 
-Whoever wants to sign a transaction shouldn't get this code without asking for it. It also adds the only external dependency.
+Whoever wants to sign a transaction shouldn't get this code without asking for it. It also adds the only external dependencies.
 
 ### Why one repository
 
@@ -67,7 +68,7 @@ The parts could also have their own repositories. But the API of the core still 
 
 ### Why separate libraries, and not one library with options
 
-With one library, `libbtc.a` could contain anything from "only the core" to "everything", depending on how it was built. An application couldn't rely on `-lbtc`, and the claim "the core has no dependencies" couldn't be checked. Now the linker checks it: the core contains no reference to `btc_net`, `btc_wallet` or libevent, otherwise `bitcointool` wouldn't link in a default build.
+With one library, `libbtc.a` could contain anything from "only the core" to "everything", depending on how it was built. An application couldn't rely on `-lbtc`, and the claim "the core has no dependencies" couldn't be checked. Now the linker checks it: the core contains no reference to `btc_net`, `btc_wallet`, libevent or SQLite, otherwise `bitcointool` wouldn't link in a default build.
 
 ## What the core uses from the system
 
@@ -106,7 +107,7 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 | NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |
 | Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open`, `fstat` and `read`, even if the application provides its own random numbers and allocator. Without an operating system, they can be empty functions that return an error |
 
-In CI, the wallet is compiled on Linux, macOS, Windows and FreeBSD, but hardly tested: only the version of its file is checked, because `test_wallet` is disabled in [unittester_wallet.c](../wallet/test/unittester_wallet.c).
+The wallet is tested wherever the core is, except for WebAssembly and OpenBSD/NetBSD. On Windows, the path of its file must only contain ASCII characters.
 
 ### Rules for portable code
 
@@ -161,7 +162,7 @@ add_subdirectory(libbtc)
 target_link_libraries(app PRIVATE btc)      # or btc_net, btc_wallet
 ```
 
-The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core`, users before the libraries they use.
+The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core -lsqlite3`, users before the libraries they use.
 
 ## Which functions to use
 
@@ -407,5 +408,7 @@ These changes only concern `libbtc_net`:
 | `btc_checkpoint` and `btc_mainnet_checkpoint_array` were in `<btc/chainparams.h>` and `libbtc` | In `<btc/checkpoints.h>` and `libbtc_net` |
 | `NULLHASH`, `MSG_TYPE_MASK` | Removed |
 | `bitcoin-spv --timeout` had no effect | Removed |
+
+`libbtc_wallet` was rewritten. No function and no file of the old one can be used any more, and it needs SQLite. The old wallet couldn't read its own files reliably, so there is no conversion. Its master key is at the beginning of the file as text (`xprv...`), and its keys had the path `m/i`.
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

@@ -42,6 +42,16 @@ const char* btc_error_to_str(btc_error error)
         return "no random numbers available";
     case BTC_ERR_TX_TOO_LARGE:
         return "the transaction is too large";
+    case BTC_ERR_NOT_FOUND:
+        return "not found";
+    case BTC_ERR_FILE:
+        return "the file can't be read or written";
+    case BTC_ERR_FILE_EXISTS:
+        return "the file already exists";
+    case BTC_ERR_FILE_IN_USE:
+        return "the file is used by another program";
+    case BTC_ERR_NEWER_VERSION:
+        return "this was written by a newer version";
     }
     return "unknown error";
 }

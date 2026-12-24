@@ -8,17 +8,17 @@
 
 ## 0. Status after the fixes
 
-The core library and the network client are fixed on `master`. Sections 1 to 6 and Appendix A describe the reviewed commit `92c44b2`, and their links lead to the code of that commit. Many files have moved since, see [0.5](#05-split-into-three-libraries). The status below each heading describes the current code.
+The core library, the network client and the wallet are fixed. Sections 1 to 6 and Appendix A describe the reviewed commit `92c44b2`, and their links lead to the code of that commit. Many files have moved since, see [0.5](#05-split-into-three-libraries). The status below each heading describes the current code.
 
 **In scope:** keys, BIP32, base58/bech32, scripts, transactions, signing, serialization, RNG, memory helpers, AES (removed since), the P2P message codec (`protocol.c`), `bitcointool`, option parsing of `bitcoin-send-tx`, CMake and tests.
 **Fixed in a second step:** the network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`, `bitcoin-send-tx.c`). The SPV client, its headers database and the handling of connections were rewritten. All findings about them are fixed, except for a part of M-21 (see [0.8](#08-the-network-client)).
-**Out of scope for now (research code):** the wallet (`wallet.c`). **Do not rely on it for real funds:** three high findings are still open there. The network client is safe to run against malicious peers as far as we know, but it hasn't been used much, so it stays experimental.
+**Fixed in a third step:** the wallet (`wallet.c`), which was rewritten with SQLite, see [0.10](#010-the-wallet). **Do not rely on it for real funds:** it stores the master key unencrypted. The network client is safe to run against malicious peers as far as we know, but it hasn't been used much, so it stays experimental.
 
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
 | Critical | 2 | 2 | 0 | 0 | 0 |
-| High | 12 | 8 | 0 | 3 | 1 |
-| Medium | 22 | 18 | 2 | 2 | 0 |
+| High | 12 | 11 | 1 | 0 | 0 |
+| Medium | 22 | 20 | 2 | 0 | 0 |
 | Low / Info | 25 | 21 | 4 | 0 | 0 |
 
 While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. See [section 7](#7-additional-findings).
@@ -27,7 +27,6 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 
 * The library exits the process when it runs out of memory, and the `ser_*` functions cannot report a failed append (this matters only with a custom allocator that returns NULL).
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
-* The wallet unit test is still disabled. Only the version of the wallet file is tested.
 
 ### 0.2 API and behaviour changes
 
@@ -88,7 +87,7 @@ Later, each of the two got its own directory, `net/` and `wallet/`, with its hea
 
 `src/logdb` was removed. Nothing used it any more: the wallet writes its own file, and `headersdb.h` only included the headers. It also didn't provide the crash safety it was meant for: a file with one incomplete record at the end was refused as a whole, and nothing was synced to disk.
 
-The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document, but the code and its tests only exist in the git history and in [liblogdb](https://github.com/liblogdb/liblogdb). The planned replacement for the wallet is SQLite.
+The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document, but the code and its tests only exist in the git history and in [liblogdb](https://github.com/liblogdb/liblogdb). The wallet uses SQLite now.
 
 ### 0.7 Fuzz targets
 
@@ -131,6 +130,15 @@ The core got new functions after the review: a transaction builder (`txbuilder.h
 * Every buffer comes with its size, and none of the functions uses the static buffers of `utils.c`.
 
 Bitcoin Core accepted 83 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.
+
+### 0.10 The wallet
+
+It was written again from scratch, on top of SQLite. [doc/wallet.md](doc/wallet.md) explains how it works and how it was checked. **Nobody but the author (an AI) has reviewed it yet.** What to know about its security:
+
+* **The master key isn't encrypted (H-3).** Only the permissions of the file protect it, and Windows doesn't get any.
+* The wallet trusts the application that gives it the blocks. It only refuses a block that doesn't follow the last one, impossible amounts, and an output that is spent twice.
+* It uses fixed SQL statements with bound parameters. No text of a transaction becomes part of a statement.
+* A payment to a key in the lookup window moves the index of the next address. Only somebody who knows the extended public key can calculate these addresses, so a stranger can't use this to waste them.
 
 ---
 
@@ -211,7 +219,7 @@ Start parsing 1 transactions...  sync_transaction(pos=0): vin=1 vout=1 value=210
 ## 4. High
 
 ### H-1 `btc_wallet_add_wtx_move()`: use-after-free and double free on every call  **[PoC ✔]**
-> **Status: ⏸ Deferred.** Wallet
+> **Status: ✅ Fixed.** The wallet was rewritten with SQLite, this code is gone
 
 **Where:** [wallet.c:533-542](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L533-L542)
 
@@ -233,7 +241,7 @@ Also in this function: the `fwrite` result check is inverted ([wallet.c:524](htt
 **Fix:** use `tfind` first. If an entry exists, replace the key in place (`*(btc_wtx**)node = wtx`) and free the old one. Otherwise `tsearch` once.
 
 ### H-2 Master private key printed to stdout
-> **Status: ➖ Accepted.** Printing private keys is intended in this research tool
+> **Status: ✅ Fixed.** The new wallet prints nothing
 
 **Where:** [wallet.c:357](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L357) (on every load) and [wallet.c:421](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L421) (on set). **[PoC ✔]** (`xpriv: xprv9s21ZrQH143K2dgs…` is printed on create and again on reload)
 
@@ -242,7 +250,7 @@ Also in this function: the `fwrite` result check is inverted ([wallet.c:524](htt
 **Fix:** remove it.
 
 ### H-3 Wallet file stores every private key in plaintext, with the default file mode
-> **Status: ⏸ Deferred.** Wallet
+> **Status: 🟡 Partly fixed.** The file has mode 0600 and only contains the master key, the account is hardened (BIP84), and the buffers are wiped. **The master key is still not encrypted**
 
 **Where:** [wallet.c:305](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L305), [417-429](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L417-L429), [449-453](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L449-L453), [173-179](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L173-L179)
 
@@ -255,7 +263,7 @@ Also in this function: the `fwrite` result check is inverted ([wallet.c:524](htt
 **Fix:** create the file with `open(..., O_CREAT|O_EXCL, 0600)`. Encrypt secrets (for example AES-256 with a KDF-derived key plus a MAC, or an AEAD). Store public data only in the pubkey cache. Use a hardened account level (BIP44/84). Wipe the buffers.
 
 ### H-4 Wallet records are not length-framed and unknown types are not skipped: transaction bytes can be parsed as a master key
-> **Status: ⏸ Deferred.** Wallet
+> **Status: ✅ Fixed.** SQLite separates the records. A transaction can't become a key, and there is exactly one master key, which can't be changed
 
 **Where:** loader [wallet.c:341-391](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L341-L391); TX writer [wallet.c:520-527](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L520-L527)
 
@@ -464,7 +472,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 * [ecc_key.c:131](https://github.com/libbtc/libbtc/blob/92c44b2050/src/ecc_key.c#L131): `btc_mem_zero(privkey_data, sizeof(privkey_data))` wipes `sizeof(uint8_t*)` = **8 bytes**, so 25+ bytes of the private key stay in freed heap.
 
 ### M-12 `btc_wallet_find_hdnode_byaddr()`: heap buffer overflow (write)  **[PoC ✔]**
-> **Status: ⏸ Deferred.** Wallet
+> **Status: ✅ Fixed.** The function is gone. The new wallet compares the 20 bytes of a P2WPKH script
 
 [wallet.c:493-503](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L493-L503): `btc_malloc(strlen(addr))` followed by `memset(hashdata, 0, 20)`. Any address shorter than 20 characters writes past the allocation (ASan: `WRITE of size 20`). The decoded length and version byte are not checked either, so a short address reads beyond the buffer and P2SH addresses match P2PKH keys.
 
@@ -474,7 +482,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 [ecc.h:37](https://github.com/libbtc/libbtc/blob/92c44b2050/include/btc/ecc.h#L37) declares `void btc_ecc_start(void)`, but [ecc_libsecp256k1.c:13](https://github.com/libbtc/libbtc/blob/92c44b2050/src/ecc_libsecp256k1.c#L13) defines `btc_bool`. That is undefined behaviour, and the compiler cannot catch it because the .c file does not include its header. No caller can see that context creation or randomization failed. The `seed` is not wiped. Every `assert(secp256k1_ctx)` is compiled out, so using the API without calling `btc_ecc_start()` passes NULL into libsecp256k1 and crashes. `btc_ecc_recover_pubkey()` passes `recid` to libsecp256k1 unchecked; libsecp256k1's `ARG_CHECK(0<=recid<=3)` then **calls `abort()`**, which is a DoS if `recid` ever comes from input.
 
 ### M-14 Wallet loader: string not NUL-terminated, leaks, index not restored
-> **Status: ⏸ Deferred.** Wallet
+> **Status: ✅ Fixed.** The loader is gone. The index of the next address is on the disk before the address is given out, and a damaged file is refused
 
 [wallet.c:341-391](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L341-L391)
 * `PUBKEYCACHE`: `char strbuf[1024]` is neither zeroed nor terminated. `ser_str` never writes a NUL, yet `btc_hdnode_deserialize(strbuf)` calls `strlen` on it and reads uninitialized stack, so loading succeeds or fails depending on whatever is on the stack. `len == 1024` is accepted, which guarantees an over-read.
@@ -525,7 +533,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 [chainparams.c:40,53](https://github.com/libbtc/libbtc/blob/92c44b2050/src/chainparams.c#L40): exactly **one** DNS seed per network, resolved over plain DNS. The `family` argument is ignored (always `AF_INET`, [net.c:531](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L531)). There is no address manager, no network-group diversity, and no self-connection nonce check. Together with C-1 and C-2, whoever controls that one seed's DNS answer (or the network path to it) controls everything the client believes.
 
 ### M-22 Private keys are not reliably erased
-> **Status: 🟡 Partly fixed.** Core and tools wipe with `btc_mem_zero`, and the static hex buffers are gone; wallet and `cstr_free` remain
+> **Status: 🟡 Partly fixed.** Core, tools and wallet wipe with `btc_mem_zero`, and the static hex buffers are gone. `cstr_free` doesn't wipe (no key is stored in a `cstring`), and SQLite keeps a copy of the master key in its memory while the wallet is open
 
 * `memset` right before `free` or before a function returns is removed by optimizing compilers (dead-store elimination): `btc_hdnode_free` ([bip32.c:84-90](https://github.com/libbtc/libbtc/blob/92c44b2050/src/bip32.c#L84-L90)), `btc_hdnode_from_seed`, `btc_hdnode_private_ckd`, `hd_gen_master` ([commontools.c:101-103](https://github.com/libbtc/libbtc/blob/92c44b2050/src/commontools.c#L101-L103)) and others. Use `btc_mem_zero`/`memzero`.
 * Not wiped at all: `node_data` in `btc_hdnode_serialize` ([bip32.c:218-230](https://github.com/libbtc/libbtc/blob/92c44b2050/src/bip32.c#L218-L230)), the decoded buffer in `btc_hdnode_deserialize`, `btc_wallet_free` (`btc_free(wallet->masterkey)` instead of `btc_hdnode_free`, [wallet.c:245](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L245)), tree-owned `whdnode->hdnode`s (leaked, never wiped), `cstr_free` (frees xpriv strings without wiping), `utils_hex_to_uint8`/`utils_uint8_to_hex` static global buffers (keep hex keys for the life of the process), AES key schedule and `mixed` in `aes256_cbc.c`, `hd_print_node` (`pkeybase58c`, `privkey_wif`, `node`), `hd_derive`, and the `btc_key` in `bitcointool sign`.
@@ -576,7 +584,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-5 | ✅ Fixed | uses the system RNG |
 | L-6 | ✅ Fixed |  |
 | L-7 | ✅ Fixed | `vector_resize` still only reserves memory when growing, now documented (an existing test expects it) |
-| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core and in the network code; the library still exits when out of memory; `vector_new(…, free)` remains in the wallet |
+| L-8 | 🟡 Partly fixed | zero-size and allocator mix-ups fixed in the core and in the network code; the library still exits when out of memory |
 | L-9 | ✅ Fixed |  |
 | L-10 | ✅ Fixed |  |
 | L-11 | ✅ Fixed |  |
@@ -647,11 +655,9 @@ This list only contains what is still open.
 
 1. **Fail closed, without `assert`.** The core and `net.c` have no `assert` any more. New checks should be real ones: release builds define `NDEBUG` and remove every `assert`.
 2. **Finish the SPV security model.** [0.8](#08-the-network-client) lists what is missing: newer checkpoints or a minimum chain work, a peer manager with diverse sources, a callback for blocks that aren't part of the best chain any more, and later BIP157/158 filters and BIP324.
-3. **Redesign key storage.** Use an authenticated and encrypted wallet file with mode 0600, framed records, no secrets in logs, BIP44/84 hardened accounts, a persisted next index, and secrets wiped with `btc_mem_zero`.
-4. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, RELRO/now, and errors for implicit declarations and insecure format strings. Still missing: `-Wall -Wextra -Wformat=2 -Wconversion -Wvla -Wmissing-prototypes`, `-D_FORTIFY_SOURCE=3`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
-5. **Fuzz the wallet.** Sanitizers and fuzzers run in CI (see [0.7](#07-fuzz-targets)), but there is no target for `btc_wallet_load`.
-6. **Make the API safer.** Every function that writes into a caller buffer should take its size and return an error or the length written. [0.1](#01-still-open-in-the-core) lists the most important ones that don't.
-7. **Use one allocator.** The core and the network client route everything through `btc_malloc`/`btc_free`. The wallet still has vectors that free their elements with `free`, and libc allocates the nodes of `tsearch`.
+3. **Encrypt the master key of the wallet** with a passphrase, before it holds real funds. The rest of the key storage was redesigned, see [0.10](#010-the-wallet).
+4. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, RELRO/now, `-Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes`, and errors for implicit declarations and insecure format strings. Still missing: `-Wformat=2 -Wconversion -Wvla`, `-D_FORTIFY_SOURCE=3`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
+5. **Make the API safer.** Every function that writes into a caller buffer should take its size and return an error or the length written. [0.1](#01-still-open-in-the-core) lists the most important ones that don't.
 
 ---
 

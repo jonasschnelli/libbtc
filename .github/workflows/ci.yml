@@ -41,14 +41,14 @@ jobs:
           - name: Linux, gcc, default options
             os: ubuntu-latest
             cc: gcc
-            no_libevent: true
+            no_libs: true
 
           # The two profiles with limits for the size, see doc/benchmarks.md. Raise
           # a limit if a change is worth it, but explain it in the commit message.
           - name: Linux, gcc, profile fast, size
             os: ubuntu-latest
             cc: gcc
-            no_libevent: true
+            no_libs: true
             cmake_args: -DWITH_BENCH=ON -DLIBBTC_PROFILE=fast
             tests: 4
             size_limits: --max-library 1420000 --max-ram 5120 --max-program 1360000
@@ -56,7 +56,7 @@ jobs:
           - name: Linux, gcc, profile small, size
             os: ubuntu-latest
             cc: gcc
-            no_libevent: true
+            no_libs: true
             cmake_args: -DWITH_BENCH=ON -DLIBBTC_PROFILE=small
             tests: 4
             size_limits: --max-library 155000 --max-ram 5120 --max-program 115000
@@ -101,9 +101,10 @@ jobs:
             os: ubuntu-latest
             cc: gcc
             cflags: -m32
-            no_libevent: true
+            no_libs: true
             packages: gcc-multilib
-            cmake_args: -DWITH_WALLET=ON
+            build_sqlite: true
+            cmake_args: -DWITH_WALLET=ON -DSQLITE3=$PWD/sqlite/libsqlite3.a -DSQLITE3_INCLUDE_DIR=$PWD/sqlite
             tests: 3
 
           # Finds code that depends on the byte order of the CPU. The programs are
@@ -111,10 +112,13 @@ jobs:
           - name: Linux, big endian (s390x)
             os: ubuntu-latest
             cc: s390x-linux-gnu-gcc
-            no_libevent: true
+            no_libs: true
             packages: gcc-s390x-linux-gnu qemu-user qemu-user-binfmt
+            build_sqlite: true
+            ar: s390x-linux-gnu-ar
             cmake_args: >-
-              -DWITH_WALLET=ON -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
+              -DWITH_WALLET=ON -DSQLITE3=$PWD/sqlite/libsqlite3.a -DSQLITE3_INCLUDE_DIR=$PWD/sqlite
+              -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
               -DCMAKE_EXE_LINKER_FLAGS=-static
             tests: 3
 
@@ -160,7 +164,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ${{ !matrix.no_libevent && 'libevent-dev' || '' }} ${{ matrix.valgrind && 'valgrind' || '' }} ${{ matrix.packages }}
+          sudo apt-get install -y cmake ${{ !matrix.no_libs && 'libevent-dev libsqlite3-dev' || '' }} ${{ matrix.valgrind && 'valgrind' || '' }} ${{ matrix.packages }}
 
       - name: Install packages (Windows)
         if: runner.os == 'Windows'
@@ -173,10 +177,25 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-sqlite3
 
       - name: Get all Taproot vectors
         if: ${{ matrix.all_vectors }}
         run: python3 test/make_taproot_vectors.py --all all_vectors.h
+
+      # Ubuntu only has it for the CPU of the runner
+      - name: Build SQLite
+        if: ${{ matrix.build_sqlite }}
+        env:
+          SQLITE: sqlite-amalgamation-3550000
+          SQLITE_SHA256: c3408626159420e3096ff78825648787eb92e3e1250ecbae1ea096cfeb1fd782
+        run: |
+          curl -sSfLO "https://sqlite.org/2026/$SQLITE.zip"
+          echo "$SQLITE_SHA256  $SQLITE.zip" | sha256sum -c
+          unzip -q "$SQLITE.zip"
+          mv "$SQLITE" sqlite
+          $CC $CFLAGS -O2 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -c sqlite/sqlite3.c -o sqlite/sqlite3.o
+          ${{ matrix.ar || 'ar' }} rcs sqlite/libsqlite3.a sqlite/sqlite3.o
 
       - name: Configure
         run: cmake -S . -B build ${{ matrix.cmake_args }}
@@ -282,7 +301,7 @@ jobs:
           release: "15.1"
           usesh: true
           copyback: false
-          prepare: pkg install -y cmake python3
+          prepare: pkg install -y cmake python3 sqlite3
           run: |
             set -e
             cmake -S . -B build -DWITH_WALLET=ON
