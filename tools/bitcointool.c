@@ -486,9 +486,9 @@ static const char* pubfrompriv_command(const btc_chainparams* chain, char* wif)
               btc_pubkey_from_key(&key, &pubkey) &&
               btc_pubkey_get_hex(&pubkey, pubkey_hex, &size);
     btc_privkey_cleanse(&key);
+    /* the command line is visible for other programs. Also if there is a typo in the key */
+    btc_mem_zero(wif, strlen(wif));
     if (ok) {
-        /* the command line is visible for other programs */
-        btc_mem_zero(wif, strlen(wif));
         printf("pubkey: %s\n", pubkey_hex);
         ok = print_addresses(&pubkey, chain, address_names);
     }
