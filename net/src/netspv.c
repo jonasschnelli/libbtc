@@ -129,6 +129,12 @@ static uint64_t scan_start_time(const btc_spv_client* client)
     return client->oldest_item_of_interest > SCAN_START_GAP_S ? client->oldest_item_of_interest - SCAN_START_GAP_S : 0;
 }
 
+/* true if we don't want only the header of a block with this time */
+static bool is_block_needed(const btc_spv_client* client, uint32_t timestamp)
+{
+    return !client->headers_only && timestamp > scan_start_time(client);
+}
+
 static bool is_downloading_blocks(const btc_spv_client* client)
 {
     return (client->stateflags & SPV_FULLBLOCK_SYNC_FLAG) != 0;
@@ -290,7 +296,7 @@ bool btc_net_spv_request_headers(btc_spv_client* client)
     }
 
     start_at_checkpoint(client);
-    if (chain_tip(client)->header.timestamp > scan_start_time(client))
+    if (is_block_needed(client, chain_tip(client)->header.timestamp))
         client->stateflags = SPV_FULLBLOCK_SYNC_FLAG;
 
     for (size_t i = 0; i < client->nodegroup->nodes->len; i++) {
@@ -441,7 +447,7 @@ static void handle_headers(btc_spv_client* client, btc_node* node, struct const_
         uint8_t tx_count;
         btc_block_header_deserialize(&header, buf);
         deser_bytes(&tx_count, buf, 1);
-        const bool needs_block = header.timestamp > scan_start_time(client);
+        const bool needs_block = is_block_needed(client, header.timestamp);
         if (tx_count != 0)
             result = BTC_HEADER_INVALID;
         else if (needs_block)

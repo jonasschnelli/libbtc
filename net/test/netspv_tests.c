@@ -367,6 +367,32 @@ void test_spv_sync(void)
 }
 
 /* C-1, H-8: nothing of a block is used unless all of it is valid */
+void test_spv_headers_only(void)
+{
+    world w;
+    world_start(&w, OLD_BLOCKS + 12);
+    w.client->headers_only = true;
+    const int node = add_node(&w, OLD_BLOCKS + 10);
+    u_assert_int_eq(asks_for(&w, node, BTC_MSG_GETHEADERS), true);
+    receive_headers(&w, node, 1, OLD_BLOCKS + 10);
+    u_assert_int_eq(tip_height(&w), OLD_BLOCKS + 10);
+    u_assert_int_eq(w.headers, OLD_BLOCKS + 10);
+    u_assert_int_eq(w.completed, 1);
+    u_assert_str_eq(sent(&w, node), "");
+
+    /* also after the announcement of a new block. A block that nobody has asked for is ignored */
+    receive_inv(&w, node, w.height - 1, w.height - 1);
+    u_assert_int_eq(asks_for(&w, node, BTC_MSG_GETHEADERS), true);
+    receive_block(&w, node, w.chain[w.height - 1]);
+    u_assert_int_eq(tip_height(&w), OLD_BLOCKS + 10);
+    receive_headers(&w, node, w.height - 1, w.height);
+    u_assert_int_eq(tip_height(&w), w.height);
+    u_assert_str_eq(sent(&w, node), "");
+    u_assert_int_eq(w.completed, 1);
+    u_assert_int_eq(w.blocks + w.txs + w.wrong, 0);
+    world_stop(&w);
+}
+
 void test_spv_invalid_block(void)
 {
     enum { TESTS = 13 };

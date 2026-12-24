@@ -42,6 +42,7 @@ extern void test_protocol_version_relay(void);
 extern void test_sec_protocol(void);
 extern void test_netspv(void);
 extern void test_spv_sync(void);
+extern void test_spv_headers_only(void);
 extern void test_spv_invalid_block(void);
 extern void test_spv_inv(void);
 extern void test_spv_unsolicited(void);
@@ -93,6 +94,7 @@ int main(void)
     u_run_test(test_sec_protocol);
     u_run_test(test_netspv);
     u_run_test(test_spv_sync);
+    u_run_test(test_spv_headers_only);
     u_run_test(test_spv_invalid_block);
     u_run_test(test_spv_inv);
     u_run_test(test_spv_unsolicited);

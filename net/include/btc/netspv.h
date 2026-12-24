@@ -51,6 +51,7 @@ enum SPV_CLIENT_STATE {
 typedef struct btc_spv_client_ {
     btc_node_group* nodegroup;
     uint64_t oldest_item_of_interest; /* oldest key birthday (or similar), 5 minutes ago by default */
+    bool headers_only; /* never download blocks, only all headers. See btc_block_scanner for the blocks */
     bool use_checkpoints; /* if false, the client will create a headers chain starting from genesis */
     const btc_chainparams* chainparams;
     int stateflags; /* one of enum SPV_CLIENT_STATE */
