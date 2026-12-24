@@ -16,7 +16,8 @@
 
 /* everybody knows these keys, never use them anywhere else */
 static const btc_key keys[2] = {{{0x21, 0x22, 0x23}}, {{0x31, 0x32, 0x33}}};
-static const btc_chainparams* const chain = &btc_chainparams_regtest;
+/* a macro, because the address of something in a DLL isn't a constant in C */
+#define chain (&btc_chainparams_regtest)
 
 #define FEE_RATE 5000 /* 5 sat/vB */
 

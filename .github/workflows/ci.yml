@@ -72,7 +72,8 @@ jobs:
             os: ubuntu-latest
             cc: clang
             all_vectors: true
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DTAPROOT_VECTORS=all_vectors.h
+            cmake_args: >-
+              -DWITH_NET=ON -DWITH_WALLET=ON -DTAPROOT_VECTORS=all_vectors.h -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
             tests: 5
 
           - name: Linux, gcc, shared libraries

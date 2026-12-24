@@ -86,7 +86,7 @@ void test_vector(void)
     char str[80];
     int i;
     for (i = 0; i < 20; i++) {
-        sprintf(str, "TEST%d", i);
+        snprintf(str, sizeof(str), "TEST%d", i);
         res = vector_add(vec, strdup(str));
         assert(res == true);
         assert(vec->len == (size_t)i + 1);

@@ -36,7 +36,8 @@
         }                                                                   \
     } while (0)
 
-static const btc_chainparams* const chain = &btc_chainparams_regtest;
+/* a macro, because the address of something in a DLL isn't a constant in C */
+#define chain (&btc_chainparams_regtest)
 
 static btc_key parse_key(const char* hex)
 {

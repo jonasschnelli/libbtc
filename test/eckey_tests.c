@@ -72,7 +72,6 @@ void test_eckey(void)
     btc_key_sign_recover_pubkey(sigcmp_rec, hash, recid, &pubkey_rec);
     u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash, sig, outlen), true);
     u_assert_int_eq(btc_pubkey_verify_sig(&pubkey, hash, sig, outlen), true);
-    int test = sizeof(pubkey.pubkey);
     u_assert_mem_eq(pubkey.pubkey, pubkey_rec.pubkey, sizeof(pubkey.pubkey));
 
     size_t size = 67;
@@ -96,10 +95,8 @@ void test_eckey(void)
     size_t wiflen = 100;
     btc_privkey_encode_wif(&key_wif, &btc_chainparams_main, wifstr, &wiflen);
 
-    char wif_decode_buf[100];
-    wiflen = 100;
     btc_key key_wif_decode;
-    btc_privkey_decode_wif(wifstr, &btc_chainparams_main, &key_wif_decode);
+    u_assert_int_eq(btc_privkey_decode_wif(wifstr, &btc_chainparams_main, &key_wif_decode), true);
 
     u_assert_mem_eq(key_wif_decode.privkey, key_wif.privkey, sizeof(key_wif_decode.privkey));
 }

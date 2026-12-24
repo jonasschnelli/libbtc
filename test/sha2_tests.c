@@ -15,7 +15,7 @@
 
 struct sha256_test_v_short {
     int len;
-    char msg[512 / 8 * 2];
+    char msg[512 / 8 * 2 + 1];
     const char digest_hex[BTC_SHA256_DIGEST_LENGTH * 2 + 1];
 };
 
@@ -88,7 +88,7 @@ static const struct sha256_test_v_short nist_sha256_test_vectors_short[] =
 
 struct sha256_test_v_long {
     int len;
-    char msg[51200 / 8 * 2];
+    char msg[51200 / 8 * 2 + 1];
     const char digest_hex[BTC_SHA256_DIGEST_LENGTH * 2 + 1];
 };
 
@@ -238,7 +238,7 @@ static const struct sha512_test_v_short nist_sha512_test_vectors_short[] =
 
 struct sha512_test_v_long {
     int len;
-    char msg[102400 / 8 * 2];
+    char msg[102400 / 8 * 2 + 1];
     const char digest_hex[BTC_SHA512_DIGEST_LENGTH * 2 + 1];
 };
 

@@ -657,7 +657,7 @@ void test_taproot_no_ecdsa(void)
 
 void test_taproot_address(void)
 {
-    static const struct {
+    const struct {
         const btc_chainparams* chain;
         const char* prefix;
     } chains[] = {{&btc_chainparams_main, "bc1p"}, {&btc_chainparams_test, "tb1p"}, {&btc_chainparams_regtest, "bcrt1p"}};
@@ -1405,7 +1405,7 @@ static int script_has_address(const char* script_hex, const btc_chainparams* cha
 /* the addresses and private keys of key_io_tests.cpp in Bitcoin Core */
 void test_core_key_io(void)
 {
-    static const btc_chainparams* chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    const btc_chainparams* chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
     int taproot_count = 0, wif_count = 0;
     btc_key key;
     uint8_t expected[32];

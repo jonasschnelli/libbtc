@@ -61,7 +61,7 @@ static const uint32_t current_version = 1;
 /* ====================== */
 /* compare btree callback */
 /* ====================== */
-int btc_wallet_hdnode_compare(const void* l, const void* r)
+static int btc_wallet_hdnode_compare(const void* l, const void* r)
 {
     const btc_wallet_hdnode* lm = l;
     const btc_wallet_hdnode* lr = r;
@@ -83,7 +83,7 @@ int btc_wallet_hdnode_compare(const void* l, const void* r)
     return 0;
 }
 
-int btc_wtx_compare(const void* l, const void* r)
+static int btc_wtx_compare(const void* l, const void* r)
 {
     const btc_wtx* lm = l;
     const btc_wtx* lr = r;
@@ -118,15 +118,6 @@ btc_wtx* btc_wallet_wtx_new(void)
     wtx->tx = btc_tx_new();
 
     return wtx;
-}
-
-btc_wtx* btc_wallet_wtx_copy(btc_wtx* wtx)
-{
-    btc_wtx* wtx_copy;
-    wtx_copy = btc_wallet_wtx_new();
-    btc_tx_copy(wtx_copy->tx, wtx->tx);
-
-    return wtx_copy;
 }
 
 void btc_wallet_wtx_free(btc_wtx* wtx)
@@ -352,7 +343,7 @@ bool btc_wallet_load(btc_wallet* wallet, const char* file_path, int* error, bool
                 }
 
                 // add the node to the binary tree
-                btc_wallet_hdnode* checknode = tsearch(whdnode, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare);
+                tsearch(whdnode, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare);
             }
         }
     }
@@ -409,7 +400,7 @@ btc_wallet_hdnode* btc_wallet_next_key(btc_wallet* wallet)
 
     // add it to the binary tree
     //  tree manages memory
-    btc_wallet_hdnode* checknode = tsearch(whdnode, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare);
+    tsearch(whdnode, &wallet->hdkeys_rbtree, btc_wallet_hdnode_compare);
 
     // serialize and store node
     cstring* record = cstr_new_sz(256);
@@ -504,7 +495,7 @@ bool btc_wallet_add_wtx_move(btc_wallet* wallet, btc_wtx* wtx)
         btc_wallet_wtx_free(checkwtx);
 
         // insert again
-        btc_wtx* checkwtx = tsearch(wtx, &wallet->wtxes_rbtree, btc_wtx_compare);
+        tsearch(wtx, &wallet->wtxes_rbtree, btc_wtx_compare);
     }
 
     return true;
@@ -592,7 +583,7 @@ bool btc_wallet_txout_is_mine(btc_wallet* wallet, btc_tx_out* tx_out)
     return ismine;
 }
 
-bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx* tx)
+static bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx* tx)
 {
     if (!wallet || !tx)
         return false;
@@ -607,7 +598,7 @@ bool btc_wallet_is_mine(btc_wallet* wallet, const btc_tx* tx)
     return false;
 }
 
-int64_t btc_wallet_get_debit_txi(btc_wallet* wallet, const btc_tx_in* txin)
+static int64_t btc_wallet_get_debit_txi(btc_wallet* wallet, const btc_tx_in* txin)
 {
     if (!wallet || !txin)
         return 0;
@@ -625,7 +616,7 @@ int64_t btc_wallet_get_debit_txi(btc_wallet* wallet, const btc_tx_in* txin)
     return 0;
 }
 
-int64_t btc_wallet_get_debit_tx(btc_wallet* wallet, const btc_tx* tx)
+static int64_t btc_wallet_get_debit_tx(btc_wallet* wallet, const btc_tx* tx)
 {
     int64_t debit = 0;
     if (tx->vin) {
@@ -639,7 +630,7 @@ int64_t btc_wallet_get_debit_tx(btc_wallet* wallet, const btc_tx* tx)
     return debit;
 }
 
-bool btc_wallet_is_from_me(btc_wallet* wallet, const btc_tx* tx)
+static bool btc_wallet_is_from_me(btc_wallet* wallet, const btc_tx* tx)
 {
     return (btc_wallet_get_debit_tx(wallet, tx) > 0);
 }

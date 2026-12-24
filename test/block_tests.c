@@ -18,8 +18,8 @@
 #include "utest.h"
 
 struct blockheadertest {
-    char hexheader[160];
-    char hexhash[64];
+    char hexheader[160 + 1];
+    char hexhash[64 + 1];
     int32_t version;
     uint32_t timestamp;
     uint32_t bits;

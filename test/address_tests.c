@@ -30,7 +30,7 @@ static btc_pubkey pubkey_from_hex(const char* hex)
 void test_address_from_pubkey(void)
 {
     /* the P2WPKH address is in BIP173. For the P2TR one, see test_taproot_address */
-    static const struct {
+    const struct {
         btc_address_type type;
         const btc_chainparams* chain;
         const char* address;
@@ -198,7 +198,7 @@ void test_address_private_key(void)
 void test_address_random_keys(void)
 {
     static bool (*const functions[])(const btc_pubkey*, const btc_chainparams*, char*) = {btc_pubkey_getaddr_p2pkh, btc_pubkey_getaddr_p2sh_p2wpkh, btc_pubkey_getaddr_p2wpkh, btc_pubkey_getaddr_p2tr};
-    static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
     char address[BTC_ADDRESS_MAX_SIZE], address2[BTC_ADDRESS_MAX_SIZE];
     for (int i = 0; i < 50; i++) {
         btc_key key;

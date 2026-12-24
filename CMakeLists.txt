@@ -96,6 +96,17 @@ MESSAGE(STATUS "")
 INCLUDE(CheckCSourceCompiles)
 INCLUDE(CheckCCompilerFlag)
 
+# warnings, some CI jobs turn them into errors with CMAKE_COMPILE_WARNING_AS_ERROR
+FOREACH(WARNING_FLAG -Wall -Wextra -Wstrict-prototypes)
+    STRING(MAKE_C_IDENTIFIER "HAVE_CFLAG${WARNING_FLAG}" WARNING_FLAG_VAR)
+    CHECK_C_COMPILER_FLAG(${WARNING_FLAG} ${WARNING_FLAG_VAR})
+    IF(${WARNING_FLAG_VAR})
+        ADD_COMPILE_OPTIONS(${WARNING_FLAG})
+    ENDIF()
+ENDFOREACH()
+# only for the libraries, unittester.c declares the test functions itself
+CHECK_C_COMPILER_FLAG(-Wmissing-prototypes HAVE_CFLAG_Wmissing_prototypes)
+
 # hardening
 SET(CMAKE_REQUIRED_FLAGS "-Wformat") # required by format-security (GCC)
 FOREACH(HARDENING_FLAG
@@ -186,6 +197,9 @@ FUNCTION(LIBBTC_ADD_LIBRARY NAME)
         TARGET_COMPILE_DEFINITIONS(${NAME} PUBLIC LIBBTC_SHARED) # for Windows, see LIBBTC_API
         SET(PC_CFLAGS " -DLIBBTC_SHARED")
     ENDIF()
+    IF(HAVE_CFLAG_Wmissing_prototypes)
+        TARGET_COMPILE_OPTIONS(${NAME} PRIVATE -Wmissing-prototypes)
+    ENDIF()
     TARGET_INCLUDE_DIRECTORIES(${NAME} PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -258,6 +272,8 @@ SET(SECP256K1
     src/secp256k1/src/secp256k1.c
     src/secp256k1/src/precomputed_ecmult.c
     src/secp256k1/src/precomputed_ecmult_gen.c)
+# like its own build does
+SET_SOURCE_FILES_PROPERTIES(${SECP256K1} PROPERTIES COMPILE_OPTIONS -Wno-unused-function)
 
 LIBBTC_ADD_LIBRARY(btc
     DESCRIPTION "Bitcoin keys, addresses, scripts, transactions and signing"

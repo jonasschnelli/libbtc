@@ -147,7 +147,7 @@ void test_validation_chainwork(void)
 /* the parameters describe the first block of each chain completely */
 void test_validation_proof_of_work(void)
 {
-    static const btc_chainparams* chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    const btc_chainparams* chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
     for (int i = 0; i < 3; i++) {
         btc_block_header header;
         uint256 hash;
