@@ -175,7 +175,7 @@ signed char utils_hex_digit(char c)
     return p_util_hexdigit[(unsigned char)c];
 }
 
-void utils_uint256_sethex(char* psz, uint8_t* out)
+void utils_uint256_sethex(const char* psz, uint8_t* out)
 {
     memset(out, 0, sizeof(uint256));
 

@@ -85,7 +85,7 @@ void ser_str(cstring* s, const char* s_in, size_t maxlen)
     ser_bytes(s, s_in, slen);
 }
 
-void ser_varstr(cstring* s, cstring* s_in)
+void ser_varstr(cstring* s, const cstring* s_in)
 {
     if (!s_in || !s_in->len) {
         ser_varlen(s, 0);

@@ -440,7 +440,7 @@ static void choose_start(uint256 hash)
     const unsigned int checkpoints = sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]);
     /* half of the peers get a recent one, these blocks are more interesting */
     const char* hex = rng_range(2) ? recent_blocks[rng_range(recent)] : btc_mainnet_checkpoint_array[rng_range(checkpoints)].hash;
-    utils_uint256_sethex((char*)hex, hash);
+    utils_uint256_sethex(hex, hash);
 }
 
 static void blocks_start(live_peer* peer, btc_node* node)

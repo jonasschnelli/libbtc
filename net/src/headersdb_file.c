@@ -226,7 +226,7 @@ static bool contradicts_checkpoint(const headers_db* db, uint32_t height, const 
     for (size_t i = 0; i < sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]); i++) {
         if (btc_mainnet_checkpoint_array[i].height == height) {
             uint256 expected;
-            utils_uint256_sethex((char*)btc_mainnet_checkpoint_array[i].hash, expected);
+            utils_uint256_sethex(btc_mainnet_checkpoint_array[i].hash, expected);
             return memcmp(expected, hash, BTC_HASH_LENGTH) != 0;
         }
     }
@@ -321,7 +321,7 @@ static bool set_checkpoint(headers_db* db, const btc_checkpoint* checkpoint)
     memset(&header, 0, sizeof(header));
     header.timestamp = checkpoint->timestamp;
     header.bits = checkpoint->target;
-    utils_uint256_sethex((char*)checkpoint->hash, hash);
+    utils_uint256_sethex(checkpoint->hash, hash);
     set_start(db, &header, hash, checkpoint->height);
     return true;
 }
@@ -335,7 +335,7 @@ static bool find_start(headers_db* db, const btc_block_header* first)
         return false;
     for (size_t i = 0; i < sizeof(btc_mainnet_checkpoint_array) / sizeof(btc_mainnet_checkpoint_array[0]); i++) {
         uint256 hash;
-        utils_uint256_sethex((char*)btc_mainnet_checkpoint_array[i].hash, hash);
+        utils_uint256_sethex(btc_mainnet_checkpoint_array[i].hash, hash);
         if (memcmp(first->prev_block, hash, BTC_HASH_LENGTH) == 0)
             return set_checkpoint(db, &btc_mainnet_checkpoint_array[i]);
     }
@@ -499,11 +499,11 @@ static void get_default_datadir(cstring* path_out)
         cstr_append_buf(path_out, home, strlen(home));
 #ifdef __APPLE__
     // Mac
-    char* osx_home = "/Library/Application Support/Bitcoin";
+    const char* osx_home = "/Library/Application Support/Bitcoin";
     cstr_append_buf(path_out, osx_home, strlen(osx_home));
 #else
     // Unix
-    char* posix_home = "/.bitcoin";
+    const char* posix_home = "/.bitcoin";
     cstr_append_buf(path_out, posix_home, strlen(posix_home));
 #endif
 #endif

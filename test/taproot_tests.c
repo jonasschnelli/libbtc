@@ -937,15 +937,15 @@ void test_taproot_core_tree_hashes(void)
     size_t i;
     cstring* script = cstr_new("foobar");
     for (i = 0; i < COUNT(leaves); i++) {
-        utils_uint256_sethex((char*)leaves[i].hash, expected);
+        utils_uint256_sethex(leaves[i].hash, expected);
         u_assert_int_eq(btc_tapleaf_hash(leaves[i].version, script, hash), true);
         u_assert_mem_eq(hash, expected, 32);
     }
     cstr_free(script, true);
 
-    utils_uint256_sethex((char*)"8ad69ec7cf41c2a4001fd1f738bf1e505ce2277acdcaa63fe4765192497f47a7", a);
-    utils_uint256_sethex((char*)"f224a923cd0021ab202ab139cc56802ddb92dcfc172b9212261a539df79a112a", b);
-    utils_uint256_sethex((char*)"a64c5b7b943315f9b805d7a7296bedfcfd08919270a1f7a1466e98f8693d8cd9", expected);
+    utils_uint256_sethex("8ad69ec7cf41c2a4001fd1f738bf1e505ce2277acdcaa63fe4765192497f47a7", a);
+    utils_uint256_sethex("f224a923cd0021ab202ab139cc56802ddb92dcfc172b9212261a539df79a112a", b);
+    utils_uint256_sethex("a64c5b7b943315f9b805d7a7296bedfcfd08919270a1f7a1466e98f8693d8cd9", expected);
     btc_tapbranch_hash(a, b, hash);
     u_assert_mem_eq(hash, expected, 32);
     /* the order doesn't matter, and the result can overwrite an input */

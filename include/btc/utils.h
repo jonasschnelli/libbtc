@@ -50,7 +50,7 @@ LIBBTC_API uint8_t* utils_hex_to_uint8(const char* str);
 LIBBTC_API char* utils_uint8_to_hex(const uint8_t* bin, size_t l);
 /* does nothing if len is odd */
 LIBBTC_API void utils_reverse_hex(char* h, int len);
-LIBBTC_API void utils_uint256_sethex(char* psz, uint8_t* out);
+LIBBTC_API void utils_uint256_sethex(const char* psz, uint8_t* out);
 
 LIBBTC_END_DECL
 

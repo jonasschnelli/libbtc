@@ -21,7 +21,7 @@
 /* a number in the usual notation: highest byte first */
 static void number_from_hex(const char* hex, uint256 out)
 {
-    utils_uint256_sethex((char*)hex, out);
+    utils_uint256_sethex(hex, out);
 }
 
 static void assert_number(const uint256 number, const char* hex)

@@ -224,7 +224,7 @@ static void restart_headers(btc_block_fetcher* fetcher)
     if (!fetcher->start)
         return;
     fetcher->last_height = fetcher->start->height;
-    utils_uint256_sethex((char*)fetcher->start->hash, fetcher->last_hash);
+    utils_uint256_sethex(fetcher->start->hash, fetcher->last_hash);
 }
 
 static void ask_next_node(btc_block_fetcher* fetcher)
@@ -281,7 +281,7 @@ static const char* read_headers(btc_block_fetcher* fetcher, struct const_buffer*
             memcpy(fetcher->hash, fetcher->last_hash, sizeof(uint256));
         if (fetcher->last_height == fetcher->end->height) {
             uint256 expected;
-            utils_uint256_sethex((char*)fetcher->end->hash, expected);
+            utils_uint256_sethex(fetcher->end->hash, expected);
             if (memcmp(expected, fetcher->last_hash, sizeof(expected)) != 0)
                 return "its headers don't lead to the next checkpoint";
             /* each header contains the hash of the one before, so all of them are right */
@@ -409,7 +409,7 @@ bool btc_block_fetcher_set_height(btc_block_fetcher* fetcher, const btc_checkpoi
     if (height < start->height || height > end->height)
         return false;
     if (height == start->height || height == end->height) {
-        utils_uint256_sethex((char*)(height == start->height ? start : end)->hash, fetcher->hash);
+        utils_uint256_sethex((height == start->height ? start : end)->hash, fetcher->hash);
         fetcher->start = NULL;
         return true;
     }

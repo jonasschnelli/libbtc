@@ -68,13 +68,13 @@ LIBBTC_API bool btc_ecc_sign_compact_recoverable(const uint8_t* private_key, con
 LIBBTC_API bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, const int recid, uint8_t* public_key, size_t* outlen);
 
 //! converts (and normalized) a compact signature to DER
-LIBBTC_API bool btc_ecc_compact_to_der_normalized(unsigned char* sigcomp_in, unsigned char* sigder_out, size_t* sigder_len_out);
+LIBBTC_API bool btc_ecc_compact_to_der_normalized(const unsigned char* sigcomp_in, unsigned char* sigder_out, size_t* sigder_len_out);
 
 //! convert DER signature to compact
-LIBBTC_API bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigder_len, unsigned char* sigcomp_out);
+LIBBTC_API bool btc_ecc_der_to_compact(const unsigned char* sigder_in, size_t sigder_len, unsigned char* sigcomp_out);
 
 //! verify DER signature with public key
-LIBBTC_API bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint256 hash, unsigned char* sigder, size_t siglen);
+LIBBTC_API bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint256 hash, const unsigned char* sigder, size_t siglen);
 
 /* X-only public keys and Schnorr signatures (BIP340), for Taproot. An x-only
    public key is the X coordinate (32 bytes), it stands for the point with the even Y. */

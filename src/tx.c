@@ -683,7 +683,7 @@ bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t am
     return true;
 }
 
-bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160)
+bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, const uint160 hash160)
 {
     if (amount < 0)
         return false;
@@ -700,7 +700,7 @@ bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160)
     return true;
 }
 
-bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160)
+bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, const uint160 hash160)
 {
     if (amount < 0)
         return false;
@@ -724,15 +724,15 @@ bool btc_tx_add_p2pkh_out(btc_tx* tx, int64_t amount, const btc_pubkey* pubkey)
     return btc_tx_add_p2pkh_hash160_out(tx, amount, hash160);
 }
 
-bool btc_tx_outpoint_is_null(btc_tx_outpoint* tx)
+bool btc_tx_outpoint_is_null(const btc_tx_outpoint* tx)
 {
     return btc_hash_is_empty(tx->hash) && tx->n == UINT32_MAX;
 }
 
-bool btc_tx_is_coinbase(btc_tx* tx)
+bool btc_tx_is_coinbase(const btc_tx* tx)
 {
     if (tx->vin && tx->vin->len == 1) {
-        btc_tx_in* vin = vector_idx(tx->vin, 0);
+        const btc_tx_in* vin = vector_idx(tx->vin, 0);
 
         return btc_tx_outpoint_is_null(&vin->prevout);
     }

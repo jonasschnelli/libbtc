@@ -48,7 +48,7 @@ LIBBTC_API void btc_privkey_init(btc_key* privkey);
 LIBBTC_API bool btc_privkey_is_valid(const btc_key* privkey);
 LIBBTC_API void btc_privkey_cleanse(btc_key* privkey);
 LIBBTC_API bool btc_privkey_gen(btc_key* privkey);
-LIBBTC_API bool btc_privkey_verify_pubkey(btc_key* privkey, btc_pubkey* pubkey);
+LIBBTC_API bool btc_privkey_verify_pubkey(const btc_key* privkey, const btc_pubkey* pubkey);
 
 // form a WIF encoded string from the given privkey, strsize_inout must contain the size of the buffer (at least 53 bytes)
 // returns false if the key is invalid or if the buffer is too small
@@ -85,7 +85,7 @@ LIBBTC_API bool btc_key_sign_hash_compact_recoverable(const btc_key* privkey, co
 LIBBTC_API bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, int recid, btc_pubkey* pubkey);
 
 // verifies a DER encoded signature with given pubkey and return true if valid
-LIBBTC_API bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, unsigned char* sigder, int len);
+LIBBTC_API bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, const unsigned char* sigder, int len);
 
 // encode an address, addrout must have room for BTC_ADDRESS_MAX_SIZE bytes
 // returns false (and an empty string) if the public key is malformed or can't be used for this type of address

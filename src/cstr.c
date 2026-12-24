@@ -162,7 +162,7 @@ int cstr_append_buf(cstring* s, const void* buf, size_t sz)
     return 1;
 }
 
-int cstr_append_cstr(cstring* s, cstring* append)
+int cstr_append_cstr(cstring* s, const cstring* append)
 {
     return cstr_append_buf(s, append->str, append->len);
 }

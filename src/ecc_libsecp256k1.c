@@ -185,7 +185,7 @@ bool btc_ecc_recover_pubkey(const unsigned char* sigrec, const uint256 hash, con
     return true;
 }
 
-bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint256 hash, unsigned char* sigder, size_t siglen)
+bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint256 hash, const unsigned char* sigder, size_t siglen)
 {
     if (!secp256k1_ctx)
         return false;
@@ -202,7 +202,7 @@ bool btc_ecc_verify_sig(const uint8_t* public_key, bool compressed, const uint25
     return secp256k1_ecdsa_verify(secp256k1_ctx, &sig, hash, &pubkey);
 }
 
-bool btc_ecc_compact_to_der_normalized(unsigned char* sigcomp_in, unsigned char* sigder_out, size_t* sigder_len_out)
+bool btc_ecc_compact_to_der_normalized(const unsigned char* sigcomp_in, unsigned char* sigder_out, size_t* sigder_len_out)
 {
     secp256k1_ecdsa_signature sig;
     if (!secp256k1_ecdsa_signature_parse_compact(ctx_or_static(), &sig, sigcomp_in))
@@ -214,7 +214,7 @@ bool btc_ecc_compact_to_der_normalized(unsigned char* sigcomp_in, unsigned char*
     return secp256k1_ecdsa_signature_serialize_der(ctx_or_static(), sigder_out, sigder_len_out, &sigNorm);
 }
 
-bool btc_ecc_der_to_compact(unsigned char* sigder_in, size_t sigder_len, unsigned char* sigcomp_out)
+bool btc_ecc_der_to_compact(const unsigned char* sigder_in, size_t sigder_len, unsigned char* sigcomp_out)
 {
     secp256k1_ecdsa_signature sig;
     if (!secp256k1_ecdsa_signature_parse_der(ctx_or_static(), &sig, sigder_in, sigder_len))

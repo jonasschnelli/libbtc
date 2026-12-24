@@ -168,16 +168,16 @@ LIBBTC_API bool btc_tx_sighash_tapscript(const btc_tx* tx, const vector* spent_o
 //! add an output for a P2PKH, P2SH or segwit (all witness versions) address
 //! returns true if, and only if, the output has been added
 LIBBTC_API bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t amount, const char* address);
-LIBBTC_API bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
-LIBBTC_API bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, uint160 hash160);
+LIBBTC_API bool btc_tx_add_p2sh_hash160_out(btc_tx* tx, int64_t amount, const uint160 hash160);
+LIBBTC_API bool btc_tx_add_p2pkh_hash160_out(btc_tx* tx, int64_t amount, const uint160 hash160);
 LIBBTC_API bool btc_tx_add_p2pkh_out(btc_tx* tx, int64_t amount, const btc_pubkey* pubkey);
 
 LIBBTC_API bool btc_tx_add_data_out(btc_tx* tx, const int64_t amount, const uint8_t* data, const size_t datalen);
 //! puzzle must be a (32 bytes) double SHA256 hash
 LIBBTC_API bool btc_tx_add_puzzle_out(btc_tx* tx, const int64_t amount, const uint8_t* puzzle, const size_t puzzlelen);
 
-LIBBTC_API bool btc_tx_outpoint_is_null(btc_tx_outpoint* tx);
-LIBBTC_API bool btc_tx_is_coinbase(btc_tx* tx);
+LIBBTC_API bool btc_tx_outpoint_is_null(const btc_tx_outpoint* tx);
+LIBBTC_API bool btc_tx_is_coinbase(const btc_tx* tx);
 
 LIBBTC_API bool btc_tx_has_witness(const btc_tx* tx);
 

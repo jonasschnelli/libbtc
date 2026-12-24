@@ -51,7 +51,7 @@ LIBBTC_API void vector_remove_range(vector* vec, size_t idx, size_t len);
 //! growing does not change vec->len, use vector_add to append elements
 LIBBTC_API bool vector_resize(vector* vec, size_t newsz);
 
-LIBBTC_API ssize_t vector_find(vector* vec, void* data);
+LIBBTC_API ssize_t vector_find(const vector* vec, const void* data);
 
 #define vector_idx(vec, idx) ((vec)->data[(idx)])
 

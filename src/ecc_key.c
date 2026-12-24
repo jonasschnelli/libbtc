@@ -75,7 +75,7 @@ bool btc_privkey_gen(btc_key* privkey)
     return true;
 }
 
-bool btc_privkey_verify_pubkey(btc_key* privkey, btc_pubkey* pubkey)
+bool btc_privkey_verify_pubkey(const btc_key* privkey, const btc_pubkey* pubkey)
 {
     uint256 rnddata, hash;
     const bool res = btc_random_bytes(rnddata, BTC_HASH_LENGTH, 0);
@@ -225,7 +225,7 @@ bool btc_key_sign_recover_pubkey(const unsigned char* sig, const uint256 hash, i
     return true;
 }
 
-bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, unsigned char* sigder, int len)
+bool btc_pubkey_verify_sig(const btc_pubkey* pubkey, const uint256 hash, const unsigned char* sigder, int len)
 {
     return btc_ecc_verify_sig(pubkey->pubkey, pubkey->compressed, hash, sigder, len);
 }

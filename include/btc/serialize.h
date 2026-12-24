@@ -45,7 +45,7 @@ LIBBTC_API void ser_u64(cstring* s, uint64_t v_);
 LIBBTC_API void ser_u256(cstring* s, const unsigned char* v_);
 LIBBTC_API void ser_varlen(cstring* s, uint32_t vlen);
 LIBBTC_API void ser_str(cstring* s, const char* s_in, size_t maxlen);
-LIBBTC_API void ser_varstr(cstring* s, cstring* s_in);
+LIBBTC_API void ser_varstr(cstring* s, const cstring* s_in);
 
 LIBBTC_API void ser_s32(cstring* s, int32_t v_);
 

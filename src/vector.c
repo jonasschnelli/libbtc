@@ -100,7 +100,7 @@ void vector_free(vector* vec, bool free_array)
     btc_free(vec);
 }
 
-ssize_t vector_find(vector* vec, void* data)
+ssize_t vector_find(const vector* vec, const void* data)
 {
     if (vec && vec->len) {
         size_t i;
