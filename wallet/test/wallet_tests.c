@@ -27,6 +27,8 @@
 #define COPY_FILE "wallet_tests_copy.db"
 #define PASSWORD "correct horse ~!"
 #define OTHER_XPRV "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+/* its account m/84h/0h/0h */
+#define OTHER_ACCOUNT "xpub6C1HVMz946r433QEjZGpYYWYcspxXXBPys5PBGkmQboRXE6RLfFiStEkKbWKCZaPgDrzZh9nUEunxuiuy6MNdw23du2Ek7GoKYMJVH8eK5E"
 #define OTHER_XPUB "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8"
 
 static const uint64_t BIRTHDAY = 1700000000;
@@ -401,7 +403,16 @@ void test_wallet_password(void)
     u_assert_int_eq(btc_wallet_get_new_address(wallet, expected, sizeof(expected)), BTC_OK);
     u_assert_int_eq(btc_wallet_get_master_key(wallet, NULL, &key), BTC_OK);
     u_assert_mem_eq(&key, &master, sizeof(key));
-    u_assert_int_eq(btc_wallet_get_master_key(wallet, "ignored", &key), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_master_key(wallet, "", &key), BTC_OK);
+    u_assert_mem_eq(&key, &master, sizeof(key));
+    u_assert_int_eq(btc_wallet_get_master_key(wallet, PASSWORD, &key), BTC_ERR_NOT_ENCRYPTED);
+    u_assert_int_eq(is_zero(&key, sizeof(key)), true);
+    /* missing arguments */
+    memset(&key, 0xaa, sizeof(key));
+    u_assert_int_eq(btc_wallet_get_master_key(NULL, NULL, &key), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(is_zero(&key, sizeof(key)), true);
+    u_assert_int_eq(btc_wallet_get_master_key(wallet, NULL, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, &master, 0, NULL, NULL), BTC_ERR_INVALID_ARGUMENT);
     btc_wallet_close(wallet);
     btc_hdnode_serialize_private(&master, &btc_chainparams_main, text, sizeof(text));
     u_assert_int_eq(file_contains(WALLET_FILE, text, strlen(text)), true);
@@ -508,6 +519,60 @@ void test_wallet_salt(void)
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
 }
 
+/* a mapper that only has memory for scrypt a limited number of times, and counts the blocks that aren't freed */
+static int large_blocks_left, blocks_in_use;
+
+static void* malloc_few_large(size_t size)
+{
+    if (size >= 100000000 && large_blocks_left-- <= 0)
+        return NULL;
+    blocks_in_use++;
+    return malloc(size);
+}
+
+static void* calloc_counted(size_t count, size_t size)
+{
+    blocks_in_use++;
+    return calloc(count, size);
+}
+
+static void* realloc_counted(void* ptr, size_t size)
+{
+    blocks_in_use += !ptr;
+    return realloc(ptr, size);
+}
+
+static void free_counted(void* ptr)
+{
+    blocks_in_use -= ptr != NULL;
+    free(ptr);
+}
+
+/* A new wallet decrypts its key once as a test. If that fails, there is no wallet */
+void test_wallet_test_of_new_key(void)
+{
+    btc_hdnode master;
+    btc_wallet* wallet;
+    remove_files();
+    get_master(&master);
+    const btc_mem_mapper mapper = {malloc_few_large, calloc_counted, realloc_counted, free_counted};
+    /* 0: it can't be encrypted. 1: it can't be decrypted again */
+    for (int i = 0; i < 3; i++) {
+        large_blocks_left = i;
+        blocks_in_use = 0;
+        btc_mem_set_mapper(mapper);
+        const btc_error error = btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, PASSWORD, &wallet);
+        btc_mem_set_mapper_default();
+        u_assert_int_eq(error, i < 2 ? BTC_ERR_INVALID_DATA : BTC_OK);
+        u_assert_int_eq(wallet == NULL, i < 2);
+        u_assert_int_eq(blocks_in_use == 0, i < 2);
+        if (error)
+            u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+    }
+    btc_wallet_close(wallet);
+    remove_files();
+}
+
 /* a damaged or changed file with a password */
 void test_wallet_damaged_secret(void)
 {
@@ -526,6 +591,10 @@ void test_wallet_damaged_secret(void)
         {"UPDATE secrets SET scrypt_n = 'many'", BTC_ERR_INVALID_DATA, BTC_OK},
         {"UPDATE secrets SET scrypt_r = 65", BTC_ERR_INVALID_DATA, BTC_OK},
         {"UPDATE secrets SET scrypt_r = NULL", BTC_ERR_INVALID_DATA, BTC_OK},
+        /* n * r is allowed, but r * p would need 8 GB. The second one is just above the limit */
+        {"UPDATE secrets SET scrypt_n = 2, scrypt_r = 4194304, scrypt_p = 16", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_n = 2, scrypt_r = 65", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_n = 2, scrypt_r = 64, scrypt_p = 16", BTC_OK, BTC_ERR_WRONG_PASSWORD},
         {"UPDATE secrets SET scrypt_p = 17", BTC_ERR_INVALID_DATA, BTC_OK},
         {"UPDATE secrets SET scrypt_p = 'many'", BTC_ERR_INVALID_DATA, BTC_OK},
         {"UPDATE secrets SET scrypt_p = -1", BTC_ERR_INVALID_DATA, BTC_OK},
@@ -536,6 +605,8 @@ void test_wallet_damaged_secret(void)
         {"UPDATE secrets SET type = 'words'", BTC_ERR_NEWER_VERSION, BTC_OK},
         /* a private key would be readable */
         {"UPDATE meta SET value = '" OTHER_XPRV "' WHERE key = 'account'", BTC_ERR_INVALID_DATA, BTC_OK},
+        /* the whole wallet was replaced by one without a password */
+        {"UPDATE secrets SET value = '" OTHER_XPRV "', salt = NULL; UPDATE meta SET value = '" OTHER_ACCOUNT "' WHERE key = 'account'", BTC_OK, BTC_ERR_NOT_ENCRYPTED},
         /* Somebody wants to get the payments. It is noticed as soon as there is a password */
         {"UPDATE meta SET value = '" OTHER_XPUB "' WHERE key = 'account'", BTC_OK, BTC_ERR_INVALID_DATA},
     };

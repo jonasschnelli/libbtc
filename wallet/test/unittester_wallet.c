@@ -19,6 +19,7 @@ extern void test_wallet_file_mode(void);
 extern void test_wallet_password(void);
 extern void test_wallet_invalid_password(void);
 extern void test_wallet_salt(void);
+extern void test_wallet_test_of_new_key(void);
 extern void test_wallet_damaged_secret(void);
 extern void test_wallet_locked(void);
 extern void test_wallet_damaged_file(void);
@@ -52,6 +53,7 @@ int main(void)
     u_run_test(test_wallet_password);
     u_run_test(test_wallet_invalid_password);
     u_run_test(test_wallet_salt);
+    u_run_test(test_wallet_test_of_new_key);
     u_run_test(test_wallet_damaged_secret);
     u_run_test(test_wallet_locked);
     u_run_test(test_wallet_damaged_file);

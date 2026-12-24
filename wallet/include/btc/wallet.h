@@ -57,7 +57,8 @@ typedef struct btc_wallet_ btc_wallet;
 
 //! Create a wallet with a new random master key. The file must not exist: BTC_ERR_FILE_EXISTS. password: NULL or an empty
 //! text for a wallet that isn't encrypted. Only printable ASCII characters are allowed: BTC_ERR_INVALID_PASSWORD.
-//! It can't be changed later. A password needs 128 MB of memory for a moment
+//! It can't be changed later. A password needs 128 MB of memory for a moment. The encrypted key is decrypted again as a
+//! test, BTC_ERR_INVALID_DATA if that fails. No file is left after an error
 LIBBTC_API btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out);
 
 //! The same with an existing master key, which needs its private key: BTC_ERR_NO_KEY. birthday is the time when it was
@@ -82,10 +83,12 @@ LIBBTC_API btc_error btc_wallet_flush(btc_wallet* wallet);
 LIBBTC_API bool btc_wallet_is_encrypted(const btc_wallet* wallet);
 
 //! The master key with its private key, for example to test the password. Erase it with btc_mem_zero after use.
-//! password is ignored if the wallet isn't encrypted. Otherwise, this needs 128 MB of memory and some time on purpose
+//! NULL or an empty text for a wallet that isn't encrypted. Otherwise, this needs 128 MB of memory and some time on purpose
 //! - BTC_ERR_WRONG_PASSWORD: also if it is NULL, or if the encrypted key is damaged
+//! - BTC_ERR_NOT_ENCRYPTED: there is a password, but the wallet has none. If it had one before, DON'T USE ITS ADDRESSES,
+//!   somebody has replaced the key
 //! - BTC_ERR_INVALID_DATA: the addresses of the wallet don't belong to this key. DON'T USE THEM, somebody has changed
-//!   the file
+//!   the file. Also if the file is damaged, or if a memory mapper returns NULL
 //!
 //! After an error, master_out only contains zeros
 LIBBTC_API btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, btc_hdnode* master_out);

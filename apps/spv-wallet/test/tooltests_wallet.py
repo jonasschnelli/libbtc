@@ -235,7 +235,7 @@ def test_password(directory):
 
     wallet(directory, ["create"], stdin="\n" + PASSWORD)
     messages = wallet(directory, ["checkpassword"], code=1, stdin="\n")[1]
-    check("Error: wallet-regtest.db has no password, the key in it isn't encrypted\n", messages, "checkpassword without a password")
+    check("Error: wallet-regtest.db has no password, the key in it isn't encrypted. If you have set one, somebody has changed the file, so don't use its addresses\n", messages, "checkpassword without a password")
     os.remove(file)
 
     output, messages = wallet(directory, ["create"], stdin=PASSWORD + "\nsecond line\n")

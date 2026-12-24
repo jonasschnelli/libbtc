@@ -56,6 +56,8 @@ const char* btc_error_to_str(btc_error error)
         return "a password can only have printable ASCII characters";
     case BTC_ERR_WRONG_PASSWORD:
         return "wrong password";
+    case BTC_ERR_NOT_ENCRYPTED:
+        return "there is a password, but the key isn't encrypted";
     }
     return "unknown error";
 }

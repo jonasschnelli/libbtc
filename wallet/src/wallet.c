@@ -57,8 +57,10 @@ static const int64_t MAX_MONEY = 21000000 * (int64_t)100000000;
 static const uint32_t SCRYPT_N = 1 << 17;
 static const uint32_t SCRYPT_R = 8;
 static const uint32_t SCRYPT_P = 1;
-/* A damaged file must not use all memory of the computer: n * r for 1 GB */
+/* A damaged file must not use all memory of the computer: n * r for 1 GB. scrypt also needs memory for r * p, which is
+   only small if r is limited too */
 static const uint64_t MAX_SCRYPT_N_R = 1 << 23;
+static const uint32_t MAX_SCRYPT_R = 64;
 static const uint32_t MAX_SCRYPT_P = 16;
 
 /* A transaction is only here if it has an output for us, or spends one. When a block is undone, its transactions are
@@ -491,7 +493,8 @@ static btc_error load_secret(btc_wallet* wallet, stored_secret* secret_out)
         const void* salt = sqlite3_column_blob(statement, 2);
         const bool valid = salt && sqlite3_column_bytes(statement, 2) == SALT_LENGTH && read_u32(statement, 3, &secret_out->n) &&
                            read_u32(statement, 4, &secret_out->r) && read_u32(statement, 5, &secret_out->p) &&
-                           (uint64_t)secret_out->n * secret_out->r <= MAX_SCRYPT_N_R && secret_out->p <= MAX_SCRYPT_P;
+                           (uint64_t)secret_out->n * secret_out->r <= MAX_SCRYPT_N_R && secret_out->r <= MAX_SCRYPT_R &&
+                           secret_out->p <= MAX_SCRYPT_P;
         if (valid)
             memcpy(secret_out->salt, salt, SALT_LENGTH);
         else
@@ -519,6 +522,8 @@ btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, bt
     btc_error error = load_secret(wallet, &secret);
     if (!error && secret.is_encrypted)
         error = password ? crypt_secret(&secret, password, false) : BTC_ERR_WRONG_PASSWORD;
+    else if (!error && password && password[0])
+        error = BTC_ERR_NOT_ENCRYPTED; /* somebody could have replaced the encrypted key with another one */
     if (!error && (!btc_hdnode_deserialize((const char*)secret.value, wallet->chain, &master) || !btc_hdnode_has_privkey(&master)))
         error = BTC_ERR_INVALID_DATA;
     btc_mem_zero(&secret, sizeof(secret));
@@ -699,6 +704,16 @@ static bool is_valid_password(const char* password)
     return true;
 }
 
+/* Is the encrypted key in the new file really the one of its addresses? An error of the memory during the encryption would
+   make it useless, and nobody would notice it before the bitcoins are lost */
+static btc_error test_password(btc_wallet* wallet, const char* password)
+{
+    btc_hdnode master;
+    const btc_error error = btc_wallet_get_master_key(wallet, password, &master);
+    btc_mem_zero(&master, sizeof(master));
+    return error ? BTC_ERR_INVALID_DATA : BTC_OK; /* the password itself can't be wrong */
+}
+
 btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
 {
     if (!wallet_out)
@@ -716,6 +731,13 @@ btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* ch
     if (error)
         return error;
     error = open_file(path, chain, master, birthday, password, wallet_out);
+    if (!error && password) {
+        error = test_password(*wallet_out, password);
+        if (error) {
+            btc_wallet_close(*wallet_out);
+            *wallet_out = NULL;
+        }
+    }
     if (error)
         remove(path); /* it has never contained anything useful */
     return error;

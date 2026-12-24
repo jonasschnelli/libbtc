@@ -146,7 +146,7 @@ static bool create_wallet(const char* wallet_file, const btc_chainparams* chain)
 static bool check_password(btc_wallet* wallet, const char* wallet_file)
 {
     if (!btc_wallet_is_encrypted(wallet)) {
-        fprintf(stderr, "Error: %s has no password, the key in it isn't encrypted\n", wallet_file);
+        fprintf(stderr, "Error: %s has no password, the key in it isn't encrypted. If you have set one, somebody has changed the file, so don't use its addresses\n", wallet_file);
         return false;
     }
     char password[PASSWORD_SIZE];

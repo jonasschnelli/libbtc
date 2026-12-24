@@ -49,7 +49,7 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 * **It downloads complete blocks,** so no node learns the addresses. But that is about 250 MB for each day. If it is interrupted, the next `sync` continues where it was.
 * **It can't check if a transaction is valid,** only that miners have put work into its block. So wait for some confirmations. `listunspent` and `listtransactions` print their number. [The security review](../SECURITY_REVIEW.md#08-the-network-client) lists what else the network client can't do.
 * **Files:** `wallet.db` and `headers.db` in the current directory. `headers.db` is the same file that `bitcoin-spv` uses. It can be deleted, `sync` gets it again. The test networks (`--testnet`, `--regtest`) have their own files. `--wallet` and `--headers` select others.
-* **The password** isn't visible while you type it. There is no option for it, because the shell would store it in its history. In a script, it is the first line of stdin, and an empty line makes a wallet without a password. Without any line, `create` fails, so a mistake in the script can't lead to an unencrypted wallet:
+* **The password** isn't visible while you type it. There is no option for it, because the shell would store it in its history. In a script, it is the first line of stdin. Without any line, `create` fails. **An empty line makes a wallet without a password,** also if it comes from a mistake, such as a variable that isn't set. So a script that needs a password has to check that it isn't empty:
 
   ```
   ./bitcoin-wallet create < password.txt
@@ -70,9 +70,13 @@ A password encrypts the master key. It is optional, because a lost password mean
 
 * **Only the private key needs the password** (`btc_wallet_get_master_key`). Addresses, blocks and the balance work without it, because the file also contains the public key of the account `m/84h/0h/0h`.
 * **Only the master key is encrypted.** Somebody who gets a copy of the file can't spend anything, but sees all addresses and payments, also the future ones.
-* **A weak password can be guessed.** [scrypt](https://www.rfc-editor.org/rfc/rfc7914) makes each attempt expensive: it needs 128 MB of memory and about 0.1 seconds. That doesn't help if the password is a common word.
+* **A weak password can be guessed.** [scrypt](https://www.rfc-editor.org/rfc/rfc7914) makes each attempt expensive: it needs 128 MB of memory and about 0.1 to 0.5 seconds. That doesn't help if the password is short or a common word, and the wallet doesn't warn about it.
 * **Only printable ASCII characters are allowed.** The same letter with an accent can be stored in different ways, so a password that is typed on another computer could be a different one.
-* **A changed file is noticed** when the password is used: the wallet derives the account again and compares it. Otherwise, somebody who can write to the file could replace the public key, and get all payments to new addresses. Without a password, this is checked whenever the file is opened.
+* **A new wallet is tested:** `create` decrypts the key once and compares it with the addresses. If that fails, for example because of defective memory, there is an error and no file.
+* **A changed file is only noticed when the password is used.** Somebody who can write to the file could replace the public key, and get all payments to new addresses. `checkpassword` and `btc_wallet_get_master_key` derive the account again and compare it. They also refuse a password if the key in the file isn't encrypted, because the whole wallet could have been replaced.
+  * All other commands work without the password, so they can't notice it. `getnewaddress` would print an address of the attacker, and `getbalance` would show the payments to it.
+  * `checkpassword` only tests the file as it is now, not the addresses from before.
+  * Without a password, the wallet compares the key and the addresses whenever it is opened. That doesn't help if both were replaced.
 * The password can't be changed, and an existing wallet can't be encrypted later. Create a new wallet for this.
 
 An encrypted key can also be decrypted without libbtc, with any library that has these two functions. The columns are those of the table `secrets`:
@@ -112,7 +116,7 @@ Only the master key is irreplaceable. The rest can be found again in the blocks.
 * **Crashes:** a block is stored completely or not at all. The wallet waits until the data is really on the disk (`synchronous=EXTRA`, `fullfsync`). Blocks without a transaction for the wallet are written together every few seconds. After a crash, they are downloaded again.
 * **One program at a time:** the file is locked while it is open.
 * **When it is opened,** the whole file is checked for damage. A file of another network, or of a different version of the format, is refused.
-* **Backup:** close the wallet, then copy the file. An encrypted copy is useless without the password. A `wallet.db-journal` next to it belongs to a crash. Don't delete it, the wallet needs it to repair the file.
+* **Backup:** close the wallet, then copy the file. Nobody can spend with an encrypted copy without the password, but everybody can see its addresses and payments. A `wallet.db-journal` next to it belongs to a crash. Don't delete it, the wallet needs it to repair the file.
 
 ## How it was checked
 
