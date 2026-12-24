@@ -97,7 +97,7 @@ LIBBTC_API int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inl
 LIBBTC_API void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness);
 
 //! the txid: the double SHA256 of the transaction without the witnesses, in the byte order of the network
-LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint8_t* hashout);
+LIBBTC_API void btc_tx_hash(const btc_tx* tx, uint256 hashout);
 
 //! the wtxid (BIP141): the same with the witnesses. Without a witness, it's equal to the txid
 LIBBTC_API void btc_tx_witness_hash(const btc_tx* tx, uint256 hash_out);
@@ -127,7 +127,7 @@ LIBBTC_API btc_error btc_txid_to_hex(const uint256 txid, char* hex_out, size_t h
 //! hex: exactly 64 characters. After an error, BTC_ERR_INVALID_DATA, txid_out is zeroed
 LIBBTC_API btc_error btc_txid_from_hex(const char* hex, uint256 txid_out);
 
-LIBBTC_API bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint8_t* hash);
+LIBBTC_API bool btc_tx_sighash(const btc_tx* tx_to, const cstring* fromPubKey, unsigned int in_num, int hashtype, const uint64_t amount, const enum btc_sig_version sigversion, uint256 hash);
 
 /* The hashes in the signatures of Taproot (BIP341) and SegWit version 0 (BIP143) that
    are the same for all inputs. With a cache, they are calculated once per transaction
