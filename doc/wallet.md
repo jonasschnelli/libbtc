@@ -18,7 +18,9 @@ cd build
 
 ```
 $ ./bitcoin-wallet create
-Created wallet.db. The key in it isn't encrypted, so don't let anybody read this file.
+Password (press return for a wallet without encryption):
+Repeat the password:
+Created wallet.db. Nobody can restore a lost password, so test it sometimes with the command checkpassword.
 $ ./bitcoin-wallet getnewaddress
 bc1qa33jmm7veu732kdz42ury2dkpe7zkjrnzehgwv
 $ ./bitcoin-wallet sync
@@ -34,7 +36,8 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 
 | Command | What it does |
 |---|---|
-| `create` | Makes a new wallet. It never overwrites a file |
+| `create` | Makes a new wallet, with a [password](#the-password) if you want. It never overwrites a file |
+| `checkpassword` | Tests if you still know the password. No other command needs it |
 | `sync` | Gets the headers of the block chain, and all blocks since the last sync |
 | `getbalance` | The total balance, up to the block of the last sync |
 | `getnewaddress` | The next address that was never used |
@@ -46,6 +49,11 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 * **It downloads complete blocks,** so no node learns the addresses. But that is about 250 MB for each day. If it is interrupted, the next `sync` continues where it was.
 * **It can't check if a transaction is valid,** only that miners have put work into its block. So wait for some confirmations. `listunspent` and `listtransactions` print their number. [The security review](../SECURITY_REVIEW.md#08-the-network-client) lists what else the network client can't do.
 * **Files:** `wallet.db` and `headers.db` in the current directory. `headers.db` is the same file that `bitcoin-spv` uses. It can be deleted, `sync` gets it again. The test networks (`--testnet`, `--regtest`) have their own files. `--wallet` and `--headers` select others.
+* **The password** isn't visible while you type it. There is no option for it, because the shell would store it in its history. In a script, it is the first line of stdin, and an empty line makes a wallet without a password. Without any line, `create` fails, so a mistake in the script can't lead to an unencrypted wallet:
+
+  ```
+  ./bitcoin-wallet create < password.txt
+  ```
 * **In scripts:** results go to stdout, messages and errors to stderr. The exit code is 1 after an error.
 * Bitcoin Core also has a program with the name `bitcoin-wallet`. Only one of them can be in the same directory.
 
@@ -110,4 +118,4 @@ Only the master key is irreplaceable. The rest can be found again in the blocks.
 
 The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They also open damaged files and copies from the middle of a transaction. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
 
-`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key.
+`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key.

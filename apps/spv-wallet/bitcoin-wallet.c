@@ -21,6 +21,7 @@
 #include <btc/tx.h>
 #include <btc/wallet.h>
 
+#include "password.h"
 #include "sync.h"
 
 #define COIN 100000000
@@ -44,10 +45,11 @@ static void print_version(void)
 static void print_usage(FILE* out)
 {
     fprintf(out, "Usage: bitcoin-wallet [options] <command>\n");
-    fprintf(out, "\nA wallet for receiving bitcoins. EXPERIMENTAL, NOT FOR REAL FUNDS: it can't spend them yet, but\n");
-    fprintf(out, "everybody who can read the wallet file can.\n");
+    fprintf(out, "\nA wallet for receiving bitcoins. EXPERIMENTAL, NOT FOR REAL FUNDS: it can't spend them yet.\n");
+    fprintf(out, "Without a password, everybody who can read the wallet file can.\n");
     fprintf(out, "\nCommands:\n");
-    fprintf(out, "  create                 make a new wallet with a random key\n");
+    fprintf(out, "  create                 make a new wallet with a random key, and with a password if you want\n");
+    fprintf(out, "  checkpassword          test if you still know the password. No other command needs it\n");
     fprintf(out, "  sync                   get the headers of the block chain, and all blocks since the last sync\n");
     fprintf(out, "  getbalance             print the total balance\n");
     fprintf(out, "  getnewaddress          print an address (P2WPKH) that was never used\n");
@@ -63,6 +65,7 @@ static void print_usage(FILE* out)
     fprintf(out, "  -d, --debug            print what the network client does\n");
     fprintf(out, "  -v, --version          print the version\n");
     fprintf(out, "  -h, --help             print this text\n");
+    fprintf(out, "\nIn a script, the password is the first line of stdin. An empty line means no password.\n");
 }
 
 /* =================================== */
@@ -105,6 +108,63 @@ static uint32_t get_confirmations(btc_wallet* wallet, uint32_t height)
 /* =================================== */
 /* COMMANDS */
 /* =================================== */
+
+/* returns false, like the functions that use it. Their errors are always printed */
+static bool print_error(const char* wallet_file, btc_error error)
+{
+    fprintf(stderr, "Error: %s: %s\n", wallet_file, btc_error_to_str(error));
+    return false;
+}
+
+static bool create_wallet(const char* wallet_file, const btc_chainparams* chain)
+{
+    /* btc_wallet_create refuses to overwrite a file too, but nobody should have to invent a password first */
+    FILE* file = fopen(wallet_file, "rb");
+    if (file) {
+        fclose(file);
+        return print_error(wallet_file, BTC_ERR_FILE_EXISTS);
+    }
+
+    char password[PASSWORD_SIZE];
+    if (!read_password(true, password))
+        return false;
+    btc_wallet* wallet;
+    btc_error error = btc_wallet_create(wallet_file, chain, password, &wallet);
+    btc_mem_zero(password, sizeof(password));
+    if (error)
+        return print_error(wallet_file, error);
+    const bool is_encrypted = btc_wallet_is_encrypted(wallet);
+    error = btc_wallet_close(wallet);
+    if (error)
+        return print_error(wallet_file, error);
+    fprintf(stderr, "Created %s. %s\n", wallet_file,
+            is_encrypted ? "Nobody can restore a lost password, so test it sometimes with the command checkpassword." :
+                           "The key in it isn't encrypted, so don't let anybody read this file.");
+    return true;
+}
+
+static bool check_password(btc_wallet* wallet, const char* wallet_file)
+{
+    if (!btc_wallet_is_encrypted(wallet)) {
+        fprintf(stderr, "Error: %s has no password, the key in it isn't encrypted\n", wallet_file);
+        return false;
+    }
+    char password[PASSWORD_SIZE];
+    if (!read_password(false, password))
+        return false;
+    btc_hdnode master;
+    const btc_error error = btc_wallet_get_master_key(wallet, password, &master);
+    btc_mem_zero(password, sizeof(password));
+    btc_mem_zero(&master, sizeof(master)); /* only the result matters */
+    if (error == BTC_ERR_INVALID_DATA) {
+        fprintf(stderr, "Error: the addresses of %s don't belong to its key. Don't use them, the file was changed\n", wallet_file);
+        return false;
+    }
+    if (error)
+        return print_error(wallet_file, error);
+    printf("The password is correct\n");
+    return true;
+}
 
 static btc_error get_balance(btc_wallet* wallet)
 {
@@ -192,8 +252,9 @@ static const struct {
     const char* name;
     btc_error (*run)(btc_wallet* wallet);
 } commands[] = {
-    {"create", NULL}, /* the first two are special */
+    {"create", NULL}, /* the first three are special */
     {"sync", NULL},
+    {"checkpassword", NULL},
     {"getbalance", get_balance},
     {"getnewaddress", get_new_address},
     {"listaddresses", list_addresses},
@@ -202,6 +263,7 @@ static const struct {
 };
 static const int COMMAND_CREATE = 0;
 static const int COMMAND_SYNC = 1;
+static const int COMMAND_CHECK_PASSWORD = 2;
 
 /* returns -1 if it doesn't exist */
 static int find_command(const char* name)
@@ -213,35 +275,34 @@ static int find_command(const char* name)
     return -1;
 }
 
-/* returns false after an error, which is already printed */
 static bool run_command(int command, const char* wallet_file, const sync_options* options)
 {
+    if (command == COMMAND_CREATE)
+        return create_wallet(wallet_file, options->chain);
+
     btc_wallet* wallet;
-    btc_error error = command == COMMAND_CREATE ? btc_wallet_create(wallet_file, options->chain, NULL, &wallet) :
-                                                  btc_wallet_open(wallet_file, options->chain, &wallet);
+    btc_error error = btc_wallet_open(wallet_file, options->chain, &wallet);
     if (error) {
-        fprintf(stderr, "Error: %s: %s\n", wallet_file, btc_error_to_str(error));
-        if (command != COMMAND_CREATE && error == BTC_ERR_FILE)
+        print_error(wallet_file, error);
+        if (error == BTC_ERR_FILE)
             fprintf(stderr, "Use the command create to make a new wallet\n");
         return false;
     }
 
     bool ok = true;
-    if (command == COMMAND_CREATE) {
-        fprintf(stderr, "Created %s. The key in it isn't encrypted, so don't let anybody read this file.\n", wallet_file);
-    } else if (command == COMMAND_SYNC) {
+    if (command == COMMAND_SYNC) {
         ok = sync_wallet(wallet, options);
         if (ok)
             print_last_block(wallet);
+    } else if (command == COMMAND_CHECK_PASSWORD) {
+        ok = check_password(wallet, wallet_file);
     } else {
         error = commands[command].run(wallet);
     }
     const btc_error close_error = btc_wallet_close(wallet);
     if (!error)
         error = close_error;
-    if (error)
-        fprintf(stderr, "Error: %s: %s\n", wallet_file, btc_error_to_str(error));
-    return ok && !error;
+    return error ? print_error(wallet_file, error) : ok;
 }
 
 int main(int argc, char* argv[])

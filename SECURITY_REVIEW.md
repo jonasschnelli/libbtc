@@ -146,7 +146,7 @@ It was written again from scratch, on top of SQLite. [doc/wallet.md](doc/wallet.
 * The wallet trusts the application that gives it the blocks. It only refuses a block that doesn't follow the last one, impossible amounts, and an output that is spent twice.
 * It uses fixed SQL statements with bound parameters. No text of a transaction becomes part of a statement.
 * A payment to a key in the lookup window moves the index of the next address. Only somebody who knows the extended public key can calculate these addresses, so a stranger can't use this to waste them.
-* `bitcoin-wallet` never prints the master key. It inherits the limits of the network client, see [0.8](#08-the-network-client): if all nodes belong to an attacker, they can hide payments.
+* `bitcoin-wallet` never prints the master key. It reads the password only from stdin, not from the command line, and hides it in a terminal. It inherits the limits of the network client, see [0.8](#08-the-network-client): if all nodes belong to an attacker, they can hide payments.
 
 ---
 

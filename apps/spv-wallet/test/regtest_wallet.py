@@ -31,8 +31,8 @@ class Tests:
         self.node, self.program, self.directory, self.port = node, program, directory, port
         self.failed = self.payments = self.spends = self.reorgs = 0
 
-    def wallet(self, command):
-        result = subprocess.run([self.program, "--regtest", "--ips", "127.0.0.1:%d" % self.port, command], cwd=self.directory,
+    def wallet(self, command, stdin=""):
+        result = subprocess.run([self.program, "--regtest", "--ips", "127.0.0.1:%d" % self.port, command], cwd=self.directory, input=stdin,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
         if result.returncode != 0:
             sys.exit("ERROR: %s: %s%s" % (command, result.stdout, result.stderr))
@@ -72,7 +72,7 @@ class Tests:
         rpc("generatetoaddress", 101, core_address)
 
         # the same key in both. There is no command that prints it, because nobody should need that
-        self.wallet("create")
+        self.wallet("create", "\n") # no password, so the key is readable
         db = sqlite3.connect(os.path.join(self.directory, "wallet-regtest.db"))
         master = db.execute("SELECT value FROM secrets").fetchone()[0]
         db.close()

@@ -24,7 +24,7 @@ ELSE()
     SET(WALLET_LIBRARIES btc_net btc_wallet)
 ENDIF()
 
-ADD_EXECUTABLE(bitcoin-wallet bitcoin-wallet.c sync.c)
+ADD_EXECUTABLE(bitcoin-wallet bitcoin-wallet.c password.c sync.c)
 TARGET_LINK_LIBRARIES(bitcoin-wallet PRIVATE ${WALLET_LIBRARIES})
 INSTALL(TARGETS bitcoin-wallet RUNTIME DESTINATION bin)
 
