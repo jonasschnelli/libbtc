@@ -11,6 +11,7 @@
 #include <btc/base58.h>
 #include <btc/script.h>
 #include <btc/segwit_addr.h>
+#include <btc/taproot.h>
 
 /* checks the parameters for the result, and makes it an empty string */
 static bool init_output(char* address_out, size_t address_size)
@@ -30,33 +31,48 @@ static btc_error copy_address(const char* address, char* address_out, size_t add
     return BTC_OK;
 }
 
+btc_error btc_address_script_from_pubkey(const btc_pubkey* pubkey, btc_address_type type, cstring* script_out)
+{
+    uint160 hash160;
+    uint8_t output_key[32];
+    if (!script_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    cstr_resize(script_out, 0);
+    if (!pubkey || type < BTC_ADDRESS_P2PKH || type > BTC_ADDRESS_P2TR)
+        return BTC_ERR_INVALID_ARGUMENT;
+    /* nobody could spend from the address of an invalid key, and SegWit only allows compressed ones */
+    if (!btc_pubkey_is_valid(pubkey) || (type != BTC_ADDRESS_P2PKH && !pubkey->compressed))
+        return BTC_ERR_INVALID_KEY;
+
+    btc_pubkey_get_hash160(pubkey, hash160);
+    if (type == BTC_ADDRESS_P2PKH) {
+        btc_script_build_p2pkh(script_out, hash160);
+    } else if (type == BTC_ADDRESS_P2TR) {
+        /* the first byte is the parity of Y, which Taproot doesn't use */
+        if (!btc_taproot_tweak_pubkey(pubkey->pubkey + 1, NULL, output_key, NULL))
+            return BTC_ERR_INVALID_KEY;
+        btc_script_build_witnessprogram(script_out, 1, output_key, sizeof(output_key));
+    } else {
+        btc_script_build_p2wpkh(script_out, hash160);
+        if (type == BTC_ADDRESS_P2SH_P2WPKH) {
+            btc_script_get_scripthash(script_out, hash160);
+            btc_script_build_p2sh(script_out, hash160);
+        }
+    }
+    return BTC_OK;
+}
+
 btc_error btc_address_from_pubkey(const btc_pubkey* pubkey, btc_address_type type, const btc_chainparams* chain, char* address_out, size_t address_size)
 {
-    char address[BTC_ADDRESS_MAX_SIZE];
-    bool ok;
-    if (!init_output(address_out, address_size) || !pubkey || !chain)
+    if (!init_output(address_out, address_size) || !chain)
         return BTC_ERR_INVALID_ARGUMENT;
 
-    switch (type) {
-    case BTC_ADDRESS_P2PKH:
-        ok = btc_pubkey_getaddr_p2pkh(pubkey, chain, address);
-        break;
-    case BTC_ADDRESS_P2SH_P2WPKH:
-        ok = btc_pubkey_getaddr_p2sh_p2wpkh(pubkey, chain, address);
-        break;
-    case BTC_ADDRESS_P2WPKH:
-        ok = btc_pubkey_getaddr_p2wpkh(pubkey, chain, address);
-        break;
-    case BTC_ADDRESS_P2TR:
-        ok = btc_pubkey_getaddr_p2tr(pubkey, chain, address);
-        break;
-    default:
-        return BTC_ERR_INVALID_ARGUMENT;
-    }
-    /* most of these functions only look at the first byte of the key */
-    if (!ok || !btc_pubkey_is_valid(pubkey))
-        return BTC_ERR_INVALID_KEY;
-    return copy_address(address, address_out, address_size);
+    cstring* script = cstr_new_sz(34);
+    btc_error err = btc_address_script_from_pubkey(pubkey, type, script);
+    if (!err)
+        err = btc_address_from_script(script, chain, address_out, address_size);
+    cstr_free(script, true);
+    return err;
 }
 
 btc_error btc_address_from_script(const cstring* script, const btc_chainparams* chain, char* address_out, size_t address_size)

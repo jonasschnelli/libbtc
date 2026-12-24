@@ -52,6 +52,10 @@ void test_address_from_pubkey(void)
         u_assert_int_eq(btc_address_to_script(address, tests[i].chain, script), BTC_OK);
         u_assert_int_eq(btc_address_from_script(script, tests[i].chain, address2, sizeof(address2)), BTC_OK);
         u_assert_str_eq(address2, address);
+        cstring* script2 = cstr_new("old content");
+        u_assert_int_eq(btc_address_script_from_pubkey(&pubkey, tests[i].type, script2), BTC_OK);
+        u_assert_int_eq(cstr_equal(script, script2), true);
+        cstr_free(script2, true);
 
         /* the smallest buffer, and one byte less */
         const size_t size = strlen(address) + 1;
@@ -82,9 +86,14 @@ void test_address_from_pubkey(void)
             strcpy(address, "x");
             u_assert_int_eq(btc_address_from_pubkey(&invalid[i], (btc_address_type)type, &btc_chainparams_main, address, sizeof(address)), BTC_ERR_INVALID_KEY);
             u_assert_str_eq(address, "");
+            cstring* no_script = cstr_new("old content");
+            u_assert_int_eq(btc_address_script_from_pubkey(&invalid[i], (btc_address_type)type, no_script), BTC_ERR_INVALID_KEY);
+            u_assert_int_eq(no_script->len, 0);
+            cstr_free(no_script, true);
         }
     }
 
+    u_assert_int_eq(btc_address_script_from_pubkey(&pubkey, BTC_ADDRESS_P2PKH, NULL), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_address_from_pubkey(&pubkey, (btc_address_type)(BTC_ADDRESS_P2TR + 1), &btc_chainparams_main, address, sizeof(address)), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_address_from_pubkey(NULL, BTC_ADDRESS_P2PKH, &btc_chainparams_main, address, sizeof(address)), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2PKH, NULL, address, sizeof(address)), BTC_ERR_INVALID_ARGUMENT);
@@ -151,4 +160,22 @@ void test_address_scripts(void)
     u_assert_int_eq(btc_address_from_script(script, &btc_chainparams_main, NULL, 10), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_address_from_script(script, &btc_chainparams_main, address, 0), BTC_ERR_INVALID_ARGUMENT);
     cstr_free(script, true);
+}
+
+/* the same results as the older functions, which have one name per type */
+void test_address_random_keys(void)
+{
+    static bool (*const functions[])(const btc_pubkey*, const btc_chainparams*, char*) = {btc_pubkey_getaddr_p2pkh, btc_pubkey_getaddr_p2sh_p2wpkh, btc_pubkey_getaddr_p2wpkh, btc_pubkey_getaddr_p2tr};
+    static const btc_chainparams* const chains[] = {&btc_chainparams_main, &btc_chainparams_test, &btc_chainparams_regtest};
+    char address[BTC_ADDRESS_MAX_SIZE], address2[BTC_ADDRESS_MAX_SIZE];
+    for (int i = 0; i < 50; i++) {
+        btc_key key;
+        btc_pubkey pubkey;
+        u_assert_int_eq(btc_privkey_gen(&key) && btc_pubkey_from_key(&key, &pubkey), true);
+        for (int type = 0; type < 4; type++) {
+            u_assert_int_eq(functions[type](&pubkey, chains[i % 3], address), true);
+            u_assert_int_eq(btc_address_from_pubkey(&pubkey, (btc_address_type)type, chains[i % 3], address2, sizeof(address2)), BTC_OK);
+            u_assert_str_eq(address2, address);
+        }
+    }
 }

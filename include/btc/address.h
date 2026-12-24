@@ -32,6 +32,10 @@ typedef enum btc_address_type_ {
 //! BTC_ERR_INVALID_KEY: not a valid key, or an uncompressed one, which only P2PKH can have
 LIBBTC_API btc_error btc_address_from_pubkey(const btc_pubkey* pubkey, btc_address_type type, const btc_chainparams* chain, char* address_out, size_t address_size);
 
+//! the script of an output that pays to this address of a public key. It replaces the content of script_out
+//! fails like btc_address_from_pubkey
+LIBBTC_API btc_error btc_address_script_from_pubkey(const btc_pubkey* pubkey, btc_address_type type, cstring* script_out);
+
 //! the address that belongs to the script of an output: P2PKH, P2SH, and every version of SegWit
 //! BTC_ERR_UNSUPPORTED_SCRIPT: there is no address for all other scripts, for example a public key or OP_RETURN
 LIBBTC_API btc_error btc_address_from_script(const cstring* script, const btc_chainparams* chain, char* address_out, size_t address_size);
