@@ -72,11 +72,11 @@ A *seed* is an input made by hand. It shows the fuzzer a format that would take 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 432 files with 100 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 437 files with 100 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 432 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 437 unusual inputs.
 
 Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 
@@ -176,7 +176,7 @@ Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed 
 
 ### Coverage
 
-Lines that are executed by the 432 inputs:
+Lines that were executed by the first 432 inputs:
 
 | File | Lines | File | Lines |
 |---|---|---|---|

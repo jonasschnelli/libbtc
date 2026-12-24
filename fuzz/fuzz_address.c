@@ -8,6 +8,7 @@
    string that somebody typed in, and as binary data that gets encoded. The
    second one is necessary, because a fuzzer can't guess a valid checksum. */
 
+#include <btc/address.h>
 #include <btc/base58.h>
 #include <btc/chainparams.h>
 #include <btc/ecc_key.h>
@@ -66,10 +67,15 @@ static int check_address(const char* str, const btc_chainparams* chain)
     char again[BTC_ADDRESS_MAX_SIZE] = "";
     const bool valid = btc_tx_add_address_out(tx, chain, 1234, str);
 
+    cstring* script = cstr_new_sz(0);
+    const btc_error err = btc_address_to_script(str, chain, script);
+    FUZZ_CHECK(valid ? err == BTC_OK : (err == BTC_ERR_INVALID_ADDRESS || err == BTC_ERR_WRONG_NETWORK) && script->len == 0);
+
     FUZZ_CHECK(tx->vout->len == (valid ? 1 : 0));
     if (valid) {
         const btc_tx_out* out = vector_idx(tx->vout, 0);
-        FUZZ_CHECK(out->value == 1234);
+        FUZZ_CHECK(out->value == 1234 && cstr_equal(out->script_pubkey, script));
+        FUZZ_CHECK(btc_address_from_script(script, chain, again, sizeof(again)) == BTC_OK && strlen(again) == strlen(str));
         const enum btc_tx_out_type type = btc_script_classify(out->script_pubkey, found);
         if (type == BTC_TX_PUBKEYHASH) {
             FUZZ_CHECK(btc_p2pkh_addr_from_hash160(vector_idx(found, 0), chain, again, sizeof(again)) && strcmp(str, again) == 0);
@@ -82,6 +88,7 @@ static int check_address(const char* str, const btc_chainparams* chain)
             check_segwit(str, chain);
         }
     }
+    cstr_free(script, true);
     vector_free(found, true);
     btc_tx_free(tx);
     return valid;
@@ -159,6 +166,25 @@ static void check_segwit_encode(const uint8_t* data, size_t size)
     }
 }
 
+/* if a script has an address, the address has this script */
+static void check_script(const uint8_t* data, size_t size)
+{
+    cstring* script = cstr_new_buf(data, size);
+    cstring* again = cstr_new_sz(0);
+    for (size_t i = 0; i < CHAINS; i++) {
+        char address[BTC_ADDRESS_MAX_SIZE];
+        const btc_error err = btc_address_from_script(script, chains[i], address, sizeof(address));
+        if (err) {
+            FUZZ_CHECK(err == BTC_ERR_UNSUPPORTED_SCRIPT && address[0] == 0);
+            continue;
+        }
+        FUZZ_CHECK(btc_address_to_script(address, chains[i], again) == BTC_OK && cstr_equal(script, again));
+        FUZZ_CHECK(check_address(address, chains[i]));
+    }
+    cstr_free(script, true);
+    cstr_free(again, true);
+}
+
 int LLVMFuzzerInitialize(int* argc, char*** argv)
 {
     (void)argc;
@@ -173,5 +199,6 @@ int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     check_string(data, size);
     check_base58(data, size);
     check_segwit_encode(data, size);
+    check_script(data, size);
     return 0;
 }

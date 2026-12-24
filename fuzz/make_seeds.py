@@ -140,6 +140,12 @@ addresses = {
     "data-hash160": b"\x00" + h(HASH160),
     "data-32-bytes": b"\x01" + bytes(range(32)),
     "data-zeros": bytes(21),
+    # scripts that have an address
+    "script-p2pkh": P2PKH,
+    "script-p2sh": P2SH,
+    "script-p2wpkh": P2WPKH,
+    "script-p2tr": P2TR,
+    "script-p2a": h("51024e73"),
 }
 
 # ---- keys, the first byte selects the test ----

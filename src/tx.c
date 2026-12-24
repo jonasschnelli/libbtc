@@ -28,11 +28,10 @@
 
 #include <string.h>
 
-#include <btc/base58.h>
+#include <btc/address.h>
 #include <btc/buffer.h>
 #include <btc/ecc_key.h>
 #include <btc/memory.h>
-#include <btc/segwit_addr.h>
 #include <btc/serialize.h>
 #include <btc/sha2.h>
 
@@ -512,30 +511,13 @@ bool btc_tx_add_address_out(btc_tx* tx, const btc_chainparams* chain, int64_t am
     if (!address || amount < 0)
         return false;
 
-    /* base58: version byte + hash160, other lengths are not an address
-       (btc_base58_decode_check includes the 4 checksum bytes in the length) */
-    uint8_t buf[128];
-    if (btc_base58_decode_check(address, buf, sizeof(buf)) == 1 + sizeof(uint160) + 4) {
-        if (buf[0] == chain->b58prefix_pubkey_address)
-            return btc_tx_add_p2pkh_hash160_out(tx, amount, &buf[1]);
-        if (buf[0] == chain->b58prefix_script_address)
-            return btc_tx_add_p2sh_hash160_out(tx, amount, &buf[1]);
+    cstring* script = cstr_new_sz(25); /* P2PKH, only witness programs with 32 bytes or more need to grow */
+    if (btc_address_to_script(address, chain, script) != BTC_OK) {
+        cstr_free(script, true);
         return false;
     }
-
-    /* bech32 (witness version 0) or bech32m (version 1-16) */
-    int version = 0;
-    uint8_t program[40] = {0};
-    size_t programlen = 0;
-    if (btc_segwit_addr_decode(&version, program, &programlen, chain->bech32_hrp, address) != 1)
-        return false;
-
     btc_tx_out* tx_out = btc_tx_out_new();
-    tx_out->script_pubkey = cstr_new_sz(programlen + 2); /* version and push */
-    if (!btc_script_build_witnessprogram(tx_out->script_pubkey, version, program, programlen)) {
-        btc_tx_out_free(tx_out);
-        return false;
-    }
+    tx_out->script_pubkey = script;
     tx_out->value = amount;
     vector_add(tx->vout, tx_out);
     return true;

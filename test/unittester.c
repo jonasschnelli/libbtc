@@ -57,6 +57,8 @@ extern void test_memory(void);
 extern void test_random(void);
 extern void test_bitcoin_hash(void);
 extern void test_base58check(void);
+extern void test_address_from_pubkey(void);
+extern void test_address_scripts(void);
 extern void test_block_header(void);
 extern void test_bip32(void);
 extern void test_hdnode_derive(void);
@@ -157,6 +159,8 @@ int main(void)
     u_run_test(test_random);
     u_run_test(test_bitcoin_hash);
     u_run_test(test_base58check);
+    u_run_test(test_address_from_pubkey);
+    u_run_test(test_address_scripts);
 
     u_run_test(test_bip32);
     u_run_test(test_hdnode_derive);

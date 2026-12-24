@@ -6,6 +6,7 @@
 
 /* Taproot (BIP340, BIP341, BIP342, BIP86, BIP371, BIP373, BIP386, BIP387), checked with official vectors */
 
+#include <btc/address.h>
 #include <btc/base58.h>
 #include <btc/bip32.h>
 #include <btc/chainparams.h>
@@ -1363,9 +1364,15 @@ static const btc_chainparams* chain_by_name(const char* name)
 static int address_is_valid(const char* address, const btc_chainparams* chain, const char* script_hex)
 {
     btc_tx* tx = btc_tx_new();
+    cstring* script = cstr_new("old content");
     int ret = btc_tx_add_address_out(tx, chain, 1000, address);
-    if (ret && script_hex)
-        ret = cstr_is_hex(((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey, script_hex);
+    const btc_error err = btc_address_to_script(address, chain, script);
+    /* both functions have the same result */
+    if (ret != (err == BTC_OK) || (ret ? !cstr_equal(script, ((btc_tx_out*)vector_idx(tx->vout, 0))->script_pubkey) : script->len != 0 || tx->vout->len != 0))
+        ret = -1;
+    if (ret == 1 && script_hex)
+        ret = cstr_is_hex(script, script_hex);
+    cstr_free(script, true);
     btc_tx_free(tx);
     return ret;
 }
@@ -1389,8 +1396,10 @@ static int script_has_address(const char* script_hex, const btc_chainparams* cha
     default:
         btc_segwit_addr_encode(str, chain->bech32_hrp, data[0] ? data[0] - 0x50 : 0, data + 2, script->len - 2);
     }
+    char str2[BTC_ADDRESS_MAX_SIZE];
+    const btc_error err = btc_address_from_script(script, chain, str2, sizeof(str2));
     cstr_free(script, true);
-    return !strcmp(str, address);
+    return !strcmp(str, address) && err == BTC_OK && !strcmp(str2, address);
 }
 
 /* the addresses and private keys of key_io_tests.cpp in Bitcoin Core */
