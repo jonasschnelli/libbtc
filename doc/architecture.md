@@ -363,6 +363,8 @@ These changes break the API or the build of an application. They are collected f
 | `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
 | `btc_script_copy_without_op_codeseperator` | `btc_script_copy_without_op_codeseparator` |
 | `BTC_MIN`, `BTC_MAX`, `VARINT_LEN`, `MAX_SCRIPT_SIZE`, `OP_SMALLINTEGER`, `OP_PUBKEYS`, `OP_PUBKEYHASH`, `OP_PUBKEY` | Removed, nothing used them |
+| Shared libraries also exported internal functions and those of libsecp256k1 | They only export the functions of the public headers. Link to libsecp256k1 if you use it. On Windows, an application that uses the DLL needs `-DLIBBTC_SHARED`, which CMake and pkg-config add |
+| `ser_varlen` and `btc_ripemd160` took an `uint32_t`, `btc_pubkey_verify_sig` an `int` | `uint64_t` and `size_t`. Longer values were cut off before |
 | `cstr_compare` compared signed bytes on some platforms | It always compares unsigned bytes, like `memcmp` |
 | `btc_script_op_free` only freed the data of an operation | It frees the operation too, like all other functions with this name. `NULL` is allowed |
 | `btc_tx_in_copy` and `btc_tx_out_copy` leaked the old content of the destination | They free it, so the destination has to be initialized, for example with `btc_tx_in_new` or zeros |

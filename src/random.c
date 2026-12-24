@@ -44,8 +44,8 @@
 #endif
 #endif
 
-void btc_random_init_internal(void);
-bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed);
+static void btc_random_init_internal(void);
+static bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed);
 
 static const btc_rnd_mapper default_rnd_mapper = {btc_random_init_internal, btc_random_bytes_internal};
 static btc_rnd_mapper current_rnd_mapper = {btc_random_init_internal, btc_random_bytes_internal};
@@ -70,10 +70,10 @@ bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
     return current_rnd_mapper.btc_random_bytes(buf, len, update_seed);
 }
 
-void btc_random_init_internal(void) {}
+static void btc_random_init_internal(void) {}
 
 /* never returns true unless all len bytes have been filled by the system RNG */
-bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+static bool btc_random_bytes_internal(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)update_seed; // unused
 #ifdef _WIN32

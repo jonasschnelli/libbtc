@@ -30,10 +30,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-void* btc_malloc_internal(size_t size);
-void* btc_calloc_internal(size_t count, size_t size);
-void* btc_realloc_internal(void* ptr, size_t size);
-void btc_free_internal(void* ptr);
+static void* btc_malloc_internal(size_t size);
+static void* btc_calloc_internal(size_t count, size_t size);
+static void* btc_realloc_internal(void* ptr, size_t size);
+static void btc_free_internal(void* ptr);
 
 static const btc_mem_mapper default_mem_mapper = {btc_malloc_internal, btc_calloc_internal, btc_realloc_internal, btc_free_internal};
 static btc_mem_mapper current_mem_mapper = {btc_malloc_internal, btc_calloc_internal, btc_realloc_internal, btc_free_internal};
@@ -76,7 +76,7 @@ static void btc_mem_out_of_memory(const char* func)
 
 /* malloc(0), calloc(0) and realloc(p, 0) may return NULL, which is not an
    out-of-memory condition. Always request at least one byte. */
-void* btc_malloc_internal(size_t size)
+static void* btc_malloc_internal(size_t size)
 {
     void* result = malloc(size ? size : 1);
     if (!result)
@@ -84,7 +84,7 @@ void* btc_malloc_internal(size_t size)
     return result;
 }
 
-void* btc_calloc_internal(size_t count, size_t size)
+static void* btc_calloc_internal(size_t count, size_t size)
 {
     void* result = (count && size) ? calloc(count, size) : calloc(1, 1);
     if (!result)
@@ -92,7 +92,7 @@ void* btc_calloc_internal(size_t count, size_t size)
     return result;
 }
 
-void* btc_realloc_internal(void* ptr, size_t size)
+static void* btc_realloc_internal(void* ptr, size_t size)
 {
     void* result = realloc(ptr, size ? size : 1);
     if (!result)
@@ -100,7 +100,7 @@ void* btc_realloc_internal(void* ptr, size_t size)
     return result;
 }
 
-void btc_free_internal(void* ptr)
+static void btc_free_internal(void* ptr)
 {
     free(ptr);
 }

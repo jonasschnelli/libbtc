@@ -170,7 +170,7 @@ static bool btc_script_is_op_pubkeyhash(const btc_script_op* op)
 }
 
 // OP_PUBKEY, OP_CHECKSIG
-bool btc_script_is_pubkey(const vector* ops, vector* data_out)
+static bool btc_script_is_pubkey(const vector* ops, vector* data_out)
 {
     if ((ops->len == 2) &&
         btc_script_is_op(vector_idx(ops, 1), OP_CHECKSIG) &&
@@ -188,7 +188,7 @@ bool btc_script_is_pubkey(const vector* ops, vector* data_out)
 }
 
 // OP_DUP, OP_HASH160, OP_PUBKEYHASH, OP_EQUALVERIFY, OP_CHECKSIG,
-bool btc_script_is_pubkeyhash(const vector* ops, vector* data_out)
+static bool btc_script_is_pubkeyhash(const vector* ops, vector* data_out)
 {
     if ((ops->len == 5) &&
         btc_script_is_op(vector_idx(ops, 0), OP_DUP) &&
@@ -209,7 +209,7 @@ bool btc_script_is_pubkeyhash(const vector* ops, vector* data_out)
 }
 
 // OP_HASH160, OP_PUBKEYHASH, OP_EQUAL
-bool btc_script_is_scripthash(const vector* ops, vector* data_out)
+static bool btc_script_is_scripthash(const vector* ops, vector* data_out)
 {
     if ((ops->len == 3) &&
         btc_script_is_op(vector_idx(ops, 0), OP_HASH160) &&
@@ -237,7 +237,7 @@ static unsigned int btc_script_op_smallint(const btc_script_op* op)
 /* m, up to 16 public keys, n, OP_CHECKMULTISIG. No other standard script has more operations. */
 enum { BTC_SCRIPT_MAX_STANDARD_OPS = 1 + 16 + 2 };
 
-bool btc_script_is_multisig(const vector* ops)
+static bool btc_script_is_multisig(const vector* ops)
 {
     if ((ops->len < 4) || (ops->len > BTC_SCRIPT_MAX_STANDARD_OPS) ||
         !btc_script_is_op(vector_idx(ops, ops->len - 1), OP_CHECKMULTISIG))

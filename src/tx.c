@@ -62,7 +62,7 @@ void btc_tx_in_free(btc_tx_in* tx_in)
 }
 
 // callback for vector free function
-void btc_tx_in_free_cb(void* data)
+static void btc_tx_in_free_cb(void* data)
 {
     if (!data)
         return;
@@ -106,7 +106,7 @@ void btc_tx_out_free(btc_tx_out* tx_out)
     btc_free(tx_out);
 }
 
-void btc_tx_out_free_cb(void* data)
+static void btc_tx_out_free_cb(void* data)
 {
     if (!data)
         return;
@@ -148,7 +148,7 @@ btc_tx* btc_tx_new(void)
     return tx;
 }
 
-bool btc_tx_in_deserialize(btc_tx_in* tx_in, struct const_buffer* buf)
+static bool btc_tx_in_deserialize(btc_tx_in* tx_in, struct const_buffer* buf)
 {
     if (!deser_u256(tx_in->prevout.hash, buf))
         return false;
@@ -161,7 +161,7 @@ bool btc_tx_in_deserialize(btc_tx_in* tx_in, struct const_buffer* buf)
     return true;
 }
 
-bool btc_tx_out_deserialize(btc_tx_out* tx_out, struct const_buffer* buf)
+static bool btc_tx_out_deserialize(btc_tx_out* tx_out, struct const_buffer* buf)
 {
     if (!deser_s64(&tx_out->value, buf))
         return false;
@@ -284,7 +284,7 @@ int btc_tx_deserialize(const unsigned char* tx_serialized, size_t inlen, btc_tx*
     return true;
 }
 
-void btc_tx_in_serialize(cstring* s, const btc_tx_in* tx_in)
+static void btc_tx_in_serialize(cstring* s, const btc_tx_in* tx_in)
 {
     ser_u256(s, tx_in->prevout.hash);
     ser_u32(s, tx_in->prevout.n);
@@ -292,7 +292,7 @@ void btc_tx_in_serialize(cstring* s, const btc_tx_in* tx_in)
     ser_u32(s, tx_in->sequence);
 }
 
-void btc_tx_out_serialize(cstring* s, const btc_tx_out* tx_out)
+static void btc_tx_out_serialize(cstring* s, const btc_tx_out* tx_out)
 {
     ser_s64(s, tx_out->value);
     ser_varstr(s, tx_out->script_pubkey);

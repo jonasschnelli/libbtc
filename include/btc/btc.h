@@ -42,12 +42,16 @@
 #define LIBBTC_END_DECL /* empty */
 #endif
 
+/* Marks what a shared library exports. On Windows, a program that uses the DLL needs LIBBTC_SHARED,
+   CMake and pkg-config add it. A static library must not have any of the attributes there */
 #ifndef LIBBTC_API
 #if defined(_WIN32)
-#ifdef LIBBTC_BUILD
+#if !defined(LIBBTC_SHARED)
+#define LIBBTC_API
+#elif defined(LIBBTC_BUILD)
 #define LIBBTC_API __declspec(dllexport)
 #else
-#define LIBBTC_API
+#define LIBBTC_API __declspec(dllimport)
 #endif
 #elif defined(__GNUC__) && defined(LIBBTC_BUILD)
 #define LIBBTC_API __attribute__((visibility("default")))

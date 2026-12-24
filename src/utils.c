@@ -41,7 +41,7 @@ void utils_clear_buffers(void)
     btc_mem_zero(buffer_uint8_to_hex, TO_UINT8_HEX_BUF_LEN);
 }
 
-signed char utils_hex_digit(char c);
+static signed char utils_hex_digit(char c);
 
 void utils_hex_to_bin(const char* str, unsigned char* out, int inLen, int* outLen)
 {
@@ -151,7 +151,7 @@ void utils_reverse_hex(char* h, int len)
     btc_free(copy);
 }
 
-const signed char p_util_hexdigit[256] =
+static const signed char p_util_hexdigit[256] =
     {
         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
@@ -170,7 +170,7 @@ const signed char p_util_hexdigit[256] =
         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
         -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
 
-signed char utils_hex_digit(char c)
+static signed char utils_hex_digit(char c)
 {
     return p_util_hexdigit[(unsigned char)c];
 }

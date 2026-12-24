@@ -8,6 +8,6 @@ Description: @ARG_DESCRIPTION@
 URL: https://github.com/libbtc/libbtc
 Version: @PROJECT_VERSION@
 Requires: @ARG_REQUIRES@
-Cflags: -I${includedir}
+Cflags: -I${includedir}@PC_CFLAGS@
 Libs: -L${libdir} -l@NAME@
 Libs.private: @ARG_LIBS_PRIVATE@

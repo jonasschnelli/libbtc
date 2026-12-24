@@ -211,15 +211,15 @@ typedef struct btc_script_op_ {
 
 // copy a script without the codeseparator ops
 // returns false if the script is empty or malformed (script_out is incomplete in that case)
-bool btc_script_copy_without_op_codeseparator(const cstring* scriptin, cstring* scriptout);
+LIBBTC_API bool btc_script_copy_without_op_codeseparator(const cstring* scriptin, cstring* scriptout);
 
 LIBBTC_API btc_script_op* btc_script_op_new(void);
 //! frees the operation and its data, script_op can be NULL
 LIBBTC_API void btc_script_op_free(btc_script_op* script_op);
 //! the same, for vector_new
-void btc_script_op_free_cb(void* data);
+LIBBTC_API void btc_script_op_free_cb(void* data);
 //! returns false if the script is empty or malformed, ops_out contains the valid operations up to that point
-bool btc_script_get_ops(const cstring* script_in, vector* ops_out);
+LIBBTC_API bool btc_script_get_ops(const cstring* script_in, vector* ops_out);
 
 //! doesn't recognize SegWit and Taproot scripts, btc_script_classify does
 LIBBTC_API enum btc_tx_out_type btc_script_classify_ops(const vector* ops);

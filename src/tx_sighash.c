@@ -34,6 +34,7 @@
 #include <btc/serialize.h>
 #include <btc/sha2.h>
 
+#include "serialize_internal.h"
 #include "tx_internal.h"
 
 static void sha256_update_outpoint(btc_sha256_ctx* ctx, const btc_tx_in* tx_in)

@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "crypto_common.h"
+#include "serialize_internal.h"
 
 void ser_bytes(cstring* s, const void* p, size_t len)
 {

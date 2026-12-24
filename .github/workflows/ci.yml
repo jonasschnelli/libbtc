@@ -132,6 +132,14 @@ jobs:
             tests: 3
             shell: msys2 {0}
 
+          # a function without LIBBTC_API is missing in a DLL
+          - name: Windows, MinGW-w64 gcc, shared libraries
+            os: windows-latest
+            cc: gcc
+            cmake_args: -DWITH_WALLET=ON -DBUILD_SHARED_LIBS=ON
+            tests: 3
+            shell: msys2 {0}
+
     defaults:
       run:
         shell: ${{ matrix.shell || 'bash' }}

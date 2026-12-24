@@ -59,9 +59,9 @@ typedef struct btc_chainparams_ {
     uint32_t genesis_nonce;
 } btc_chainparams;
 
-extern const btc_chainparams btc_chainparams_main;
-extern const btc_chainparams btc_chainparams_test;
-extern const btc_chainparams btc_chainparams_regtest;
+LIBBTC_API extern const btc_chainparams btc_chainparams_main;
+LIBBTC_API extern const btc_chainparams btc_chainparams_test;
+LIBBTC_API extern const btc_chainparams btc_chainparams_regtest;
 
 LIBBTC_END_DECL
 

@@ -15,6 +15,7 @@
 #include <btc/utils.h>
 
 #include "../src/crypto_common.h"
+#include "../src/serialize_internal.h"
 #include "utest.h"
 
 void test_serialize(void)

@@ -32,17 +32,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "internal.h"
+
 /* updates the state s with a number of 64-byte blocks, chunk has no alignment requirement */
 typedef void (*btc_sha256_transform_fn)(uint32_t* s, const unsigned char* chunk, size_t blocks);
 
-void btc_sha256_transform_portable(uint32_t* s, const unsigned char* chunk, size_t blocks);
+LIBBTC_TEST_API void btc_sha256_transform_portable(uint32_t* s, const unsigned char* chunk, size_t blocks);
 
 /* only compiled if the compiler supports them (ENABLE_ARM_SHANI, ENABLE_X86_SHANI),
    only allowed to be called if the CPU supports them: use btc_sha256_detect */
-void btc_sha256_transform_arm_shani(uint32_t* s, const unsigned char* chunk, size_t blocks);
-void btc_sha256_transform_x86_shani(uint32_t* s, const unsigned char* chunk, size_t blocks);
+LIBBTC_TEST_API void btc_sha256_transform_arm_shani(uint32_t* s, const unsigned char* chunk, size_t blocks);
+LIBBTC_TEST_API void btc_sha256_transform_x86_shani(uint32_t* s, const unsigned char* chunk, size_t blocks);
 
 /* returns the fastest implementation that this CPU supports and that passes a self test */
-btc_sha256_transform_fn btc_sha256_detect(void);
+LIBBTC_TEST_API btc_sha256_transform_fn btc_sha256_detect(void);
 
 #endif // __LIBBTC_SHA256_IMPL_H__

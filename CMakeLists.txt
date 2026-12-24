@@ -6,6 +6,7 @@ ENDIF()
 SET(CMAKE_C_STANDARD 99)
 SET(CMAKE_C_STANDARD_REQUIRED TRUE)
 SET(CMAKE_C_EXTENSIONS OFF) # -std=c99 instead of -std=gnu99
+SET(CMAKE_C_VISIBILITY_PRESET hidden) # a shared library only exports what is marked with LIBBTC_API
 
 PROJECT(libbtc VERSION 0.1)
 
@@ -171,6 +172,11 @@ FUNCTION(LIBBTC_ADD_LIBRARY NAME)
     CMAKE_PARSE_ARGUMENTS(ARG "" "DESCRIPTION;REQUIRES;LIBS_PRIVATE" "HEADERS;SOURCES" ${ARGN})
     ADD_LIBRARY(${NAME} ${ARG_SOURCES})
     TARGET_COMPILE_DEFINITIONS(${NAME} PRIVATE LIBBTC_BUILD)
+    SET(PC_CFLAGS "")
+    IF(BUILD_SHARED_LIBS)
+        TARGET_COMPILE_DEFINITIONS(${NAME} PUBLIC LIBBTC_SHARED) # for Windows, see LIBBTC_API
+        SET(PC_CFLAGS " -DLIBBTC_SHARED")
+    ENDIF()
     TARGET_INCLUDE_DIRECTORIES(${NAME} PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -307,14 +313,18 @@ LIBBTC_ADD_LIBRARY(btc
 )
 TARGET_INCLUDE_DIRECTORIES(btc PRIVATE src/secp256k1)
 # EXTRAKEYS and SCHNORRSIG are for Taproot (BIP340, BIP341).
-# SECP256K1_STATIC avoids dllimport on Windows.
-TARGET_COMPILE_DEFINITIONS(btc PRIVATE
+# SECP256K1_STATIC avoids dllimport on Windows, SECP256K1_NO_API_VISIBILITY_ATTRIBUTES
+# that a shared libbtc exports the functions of libsecp256k1.
+SET(SECP256K1_DEFINITIONS
     ENABLE_MODULE_RECOVERY=1
     ENABLE_MODULE_EXTRAKEYS=1
     ENABLE_MODULE_SCHNORRSIG=1
     ECMULT_WINDOW_SIZE=${ECMULT_WINDOW_SIZE}
     ${ECMULT_GEN_DEFINITIONS}
-    SECP256K1_STATIC
+    SECP256K1_NO_API_VISIBILITY_ATTRIBUTES
+    SECP256K1_STATIC)
+TARGET_COMPILE_DEFINITIONS(btc PRIVATE
+    ${SECP256K1_DEFINITIONS}
     RANDOM_DEVICE="${RANDOM_DEVICE}")
 
 # SHA256 with CPU instructions, the implementation is selected at runtime.
@@ -435,8 +445,13 @@ IF(USE_TESTS)
         test/utils_tests.c
         test/vector_tests.c
     )
-    # taproot_tests.c calls libsecp256k1 directly, see the comment at the library
-    TARGET_COMPILE_DEFINITIONS(tests PRIVATE SECP256K1_STATIC)
+    # taproot_tests.c calls libsecp256k1 directly. A shared libbtc doesn't export it,
+    # so the tests get their own copy then.
+    TARGET_COMPILE_DEFINITIONS(tests PRIVATE ${SECP256K1_DEFINITIONS})
+    IF(BUILD_SHARED_LIBS)
+        TARGET_SOURCES(tests PRIVATE ${SECP256K1})
+        TARGET_INCLUDE_DIRECTORIES(tests PRIVATE src/secp256k1)
+    ENDIF()
     # written by "test/make_taproot_vectors.py --all", has more cases than test/taproot_vectors.h
     SET(TAPROOT_VECTORS "" CACHE FILEPATH "Use another file instead of test/taproot_vectors.h for the unit tests")
     IF(TAPROOT_VECTORS)
