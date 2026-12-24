@@ -13,6 +13,23 @@
 
 #include "utest.h"
 
+extern void test_logdb_example(void);
+extern void test_logdb_create(void);
+extern void test_logdb_records(void);
+extern void test_logdb_cut(void);
+extern void test_logdb_changed_bytes(void);
+extern void test_logdb_missing_sectors(void);
+extern void test_logdb_invalid_content(void);
+extern void test_logdb_max_size(void);
+extern void test_logdb_failures(void);
+extern void test_logdb_failed_truncate(void);
+extern void test_logdb_real_system(void);
+extern void test_logdb_lock(void);
+#ifndef _WIN32
+extern void test_logdb_lock_of_process(void);
+extern void test_logdb_replaced_file(void);
+#endif
+extern void test_logdb_no_leaks(void);
 extern void test_wallet_create(void);
 extern void test_wallet_open(void);
 extern void test_wallet_file_mode(void);
@@ -48,6 +65,24 @@ int main(void)
         fprintf(stderr, "starting the ECC context failed\n");
         return EXIT_FAILURE;
     }
+
+    u_run_test(test_logdb_example);
+    u_run_test(test_logdb_create);
+    u_run_test(test_logdb_records);
+    u_run_test(test_logdb_cut);
+    u_run_test(test_logdb_changed_bytes);
+    u_run_test(test_logdb_missing_sectors);
+    u_run_test(test_logdb_invalid_content);
+    u_run_test(test_logdb_max_size);
+    u_run_test(test_logdb_failures);
+    u_run_test(test_logdb_failed_truncate);
+    u_run_test(test_logdb_real_system);
+    u_run_test(test_logdb_lock);
+#ifndef _WIN32
+    u_run_test(test_logdb_lock_of_process);
+    u_run_test(test_logdb_replaced_file);
+#endif
+    u_run_test(test_logdb_no_leaks);
 
     u_run_test(test_wallet_create);
     u_run_test(test_wallet_open);
