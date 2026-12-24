@@ -74,6 +74,13 @@ void test_cstr(void)
     assert(cstr_compare(s3, s1) == -1);
     assert(cstr_compare(s3, s4) == -1);
     assert(cstr_compare(s4, s3) == 1);
+    /* bytes are unsigned, also where char isn't */
+    cstring* high = cstr_new("\x80");
+    cstring* low = cstr_new("\x01");
+    assert(cstr_compare(high, low) == 1);
+    assert(cstr_compare(low, high) == -1);
+    cstr_free(high, true);
+    cstr_free(low, true);
 
     assert(cstr_equal(s1, s2) == true);
     assert(cstr_equal(s1, s3) == false);

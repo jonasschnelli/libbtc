@@ -187,12 +187,6 @@ enum opcodetype {
     // only in Tapscript (BIP342)
     OP_CHECKSIGADD = 0xba,
 
-    // template matching params
-    OP_SMALLINTEGER = 0xfa,
-    OP_PUBKEYS = 0xfb,
-    OP_PUBKEYHASH = 0xfd,
-    OP_PUBKEY = 0xfe,
-
     OP_INVALIDOPCODE = 0xff,
 };
 
@@ -214,9 +208,6 @@ typedef struct btc_script_op_ {
     unsigned char* data; /* associated data, if any */
     size_t datalen;
 } btc_script_op;
-
-// Maximum script length in bytes
-static const int MAX_SCRIPT_SIZE = 10000;
 
 // copy a script without the codeseperator ops
 // returns false if the script is empty or malformed (script_out is incomplete in that case)

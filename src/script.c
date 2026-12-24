@@ -37,6 +37,9 @@
 
 #include "crypto_common.h"
 
+/* a longer script can't be spent */
+static const size_t MAX_SCRIPT_SIZE = 10000;
+
 /* Reads the next operation. op->data points into the script, it is not a copy. */
 static bool btc_script_read_op(struct const_buffer* buf, btc_script_op* op)
 {
@@ -482,7 +485,7 @@ bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, u
 int64_t btc_script_get_dust_limit(const cstring* script)
 {
     /* nobody can spend these, so they aren't stored */
-    if ((script->len > 0 && (uint8_t)script->str[0] == OP_RETURN) || script->len > (size_t)MAX_SCRIPT_SIZE)
+    if ((script->len > 0 && (uint8_t)script->str[0] == OP_RETURN) || script->len > MAX_SCRIPT_SIZE)
         return 0;
 
     /* 3 satoshis for each virtual byte of the output and of the input that spends it. For the

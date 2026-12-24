@@ -185,23 +185,12 @@ int cstr_equal(const cstring* a, const cstring* b)
 
 int cstr_compare(const cstring* a, const cstring* b)
 {
-    size_t i;
-    if (a->len > b->len)
-        return (1);
-    if (a->len < b->len)
-        return (-1);
+    if (a->len != b->len)
+        return a->len > b->len ? 1 : -1;
 
-    /* length equal, byte per byte compare */
-    for (i = 0; i < a->len; i++) {
-        char a1 = a->str[i];
-        char b1 = b->str[i];
-
-        if (a1 > b1)
-            return (1);
-        if (a1 < b1)
-            return (-1);
-    }
-    return (0);
+    /* memcmp compares unsigned bytes, char is signed on some platforms */
+    const int order = memcmp(a->str, b->str, a->len);
+    return (order > 0) - (order < 0);
 }
 
 int cstr_erase(cstring* s, size_t pos, ssize_t len)

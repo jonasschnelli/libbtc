@@ -48,4 +48,4 @@ LIBBTC_API bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t updat
 
 LIBBTC_END_DECL
 
-#endif // __LIBBTC_TX_H__
+#endif // __LIBBTC_RANDOM_H__

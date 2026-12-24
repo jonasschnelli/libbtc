@@ -24,10 +24,6 @@
 
 */
 
-#ifdef HAVE_MEMSET_S
-#define __STDC_WANT_LIB_EXT1__ 1
-#endif
-
 #include <btc/memory.h>
 
 #include <stdio.h>
@@ -114,9 +110,7 @@ volatile void* btc_mem_zero(volatile void* dst, size_t len)
 {
     if (!dst || !len)
         return dst;
-#if defined(HAVE_MEMSET_S)
-    memset_s((void*)dst, len, 0, len);
-#elif defined(__GNUC__) || defined(__clang__)
+#if defined(__GNUC__) || defined(__clang__)
     memset((void*)dst, 0, len);
     /* the barrier claims to read the memory, so the memset is not a dead store */
     __asm__ __volatile__("" : : "r"(dst) : "memory");

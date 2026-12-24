@@ -361,6 +361,8 @@ These changes break the API or the build of an application. They are collected f
 | `<btc/portable_endian.h>` (`htole32`, `be64toh`, ...), which `serialize.h` included | Removed. On Windows, `serialize.h` doesn't include `winsock2.h` any more either. Use the functions of your system, or shifts like in [crypto_common.h](../src/crypto_common.h) |
 | `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
 | `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
+| `BTC_MIN`, `BTC_MAX`, `VARINT_LEN`, `MAX_SCRIPT_SIZE`, `OP_SMALLINTEGER`, `OP_PUBKEYS`, `OP_PUBKEYHASH`, `OP_PUBKEY` | Removed, nothing used them |
+| `cstr_compare` compared signed bytes on some platforms | It always compares unsigned bytes, like `memcmp` |
 | `btc_script_op_free` only freed the data of an operation | It frees the operation too, like all other functions with this name. `NULL` is allowed |
 | `btc_tx_in_copy` and `btc_tx_out_copy` leaked the old content of the destination | They free it, so the destination has to be initialized, for example with `btc_tx_in_new` or zeros |
 | `bitcointool` printed no Taproot address | `pubfrompriv`, `addrfrompub`, `hdprintkey` and `hdderive` print an additional line with it, which matters if a script reads the output |

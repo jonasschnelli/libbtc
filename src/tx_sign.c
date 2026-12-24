@@ -59,7 +59,7 @@ const char* btc_tx_sign_result_to_str(const enum btc_tx_sign_result result)
     } else if (result == BTC_SIGN_FAILED) {
         return "SIGN_FAILED";
     }
-    return "UNKOWN";
+    return "UNKNOWN";
 }
 
 /* maximal size of a DER encoded signature (without hashtype) */
