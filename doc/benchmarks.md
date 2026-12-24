@@ -6,7 +6,7 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.38 MB** of code and constants, or **145 KB** in the `small` profile. A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
+* The core library has **1.39 MB** of code and constants, or about **152 KB** in the `small` profile ([partly calculated](#size)). A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
 * 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
 * The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 42% and signing 47% longer.
 * An ECDSA signature needs about 2.1 KB of stack, verifying one about 5.2 KB. Signing a transaction with one input takes 2.8 KB of stack and 0.8 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot. Tweaking the key and verifying the new signature need as much stack there as verifying an ECDSA signature.
@@ -96,7 +96,10 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | **Program that signs, constant** | **1,327,343** | **103,489** |
 | Program that signs, static RAM | 1,056 | 1,088 |
 
-The numbers were measured when the library still contained AES. This table is without it. The next two sections weren't measured again, their numbers for `libbtc.a` contain about 5 KB of AES.
+Two things have changed since this measurement, and none of the numbers in this section was measured again on Linux:
+
+* **AES was removed.** The table is already without it. The numbers for `libbtc.a` in the next two sections still contain about 5 KB of it.
+* **The transaction builder, `address.h` and the other functions for complete tasks were added.** They aren't in the table. On macOS arm64, they make the `small` library 7.5 KB larger. The summary adds this to the number above, so 145 KB become about 152 KB. A program that doesn't use these functions doesn't get larger.
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
 
@@ -285,6 +288,8 @@ For a single operation with the `fast` profile on Ryzen. *Heap* is the largest a
 | `sighash_taproot_1000in` | 0 | 0 | 928 | 0 | 0 | 1,000 |
 
 What this doesn't include: the heap header of `malloc` (usually 8 to 16 bytes for each allocation), and 216 bytes for the context of libsecp256k1, which exists once per process and uses `malloc` directly.
+
+`txid_2in_2out` was measured before the library calculated the size of a transaction in advance. Now it needs 280 bytes of heap instead of 2,072.
 
 The `small` profile needs the same heap. Its stack is almost the same too, except for verifying (4,712 instead of 5,200 bytes) and signing Taproot inputs (5,304 instead of 5,776 bytes).
 

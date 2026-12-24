@@ -170,14 +170,17 @@ The first version of `fuzz_net` missed three mistakes in a replay. A crash would
 | macOS arm64, all six targets with the finished Taproot code, 3 processes per target for 500 seconds | 135 million | none |
 | macOS arm64, `fuzz_net` after the network client was rewritten, 3 processes for 500 seconds | 17.8 million | none |
 | Linux x86_64, `fuzz_net` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 1.5 million | none |
+| macOS arm64, `fuzz_txbuilder`, standalone driver, 46,000 of the runs with ASan and UBSan | 0.3 million | none |
 
 In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
+
+`fuzz_txbuilder` only ran with the simple driver so far, which doesn't look for new branches. A long run with libFuzzer is still missing.
 
 Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
 ### Coverage
 
-Lines that were executed by the first 432 inputs:
+Lines that were executed by the first 432 inputs. The last row was measured later, with all inputs for the core:
 
 | File | Lines | File | Lines |
 |---|---|---|---|
@@ -188,6 +191,7 @@ Lines that were executed by the first 432 inputs:
 | `block.c` | 85% | `ecc_key.c` | 76% |
 | `taproot.c` | 99% | `netspv.c` | 93% |
 | `headersdb_file.c` | 55% | `net.c` | 42% |
+| `txbuilder.c` | 91% | `address.c` | 90% |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 

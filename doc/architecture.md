@@ -179,7 +179,7 @@ The core has functions for simple and for unusual tasks. Start with the first on
 
 | Level | Headers | For |
 |---|---|---|
-| Complete tasks | `txbuilder.h`, `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive` in `bip32.h`, the functions with `hex` in `tx.h` | Applications that create keys and addresses, and pay |
+| Complete tasks | `txbuilder.h`, `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive` in `bip32.h`, `btc_tx_from_hex`, `btc_tx_to_hex`, `btc_txid_from_hex` and `btc_txid_to_hex` in `tx.h` | Applications that create keys and addresses, and pay |
 | Building blocks | `tx.h`, `script.h`, `taproot.h`, `ecc_key.h`, `bip32.h`, `base58.h`, `segwit_addr.h` | Own scripts, other hash types, everything with more than one signer |
 | Primitives | `ecc.h`, `hash.h`, `serialize.h`, `cstr.h`, `vector.h` | Protocols that libbtc doesn't know |
 

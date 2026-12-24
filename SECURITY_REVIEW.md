@@ -2,15 +2,15 @@
 
 **Scope:** all first-party C code that the CMake build compiled at the reviewed commit: `src/*.c`, `src/logdb/*.c`, `src/tools/*.c` and `include/btc/*.h`. I also read the parts of vendored `trezor-crypto` that libbtc called (base58, segwit_addr, hasher, memzero) and the libsecp256k1 glue. I did not audit libsecp256k1 itself. `logdb` and `trezor-crypto` have been removed since.
 **Commit reviewed:** `92c44b2` (master), 2026-12-21.
-**Status of the findings:** commit `e87cff78` (branch `net-stability`), 2026-12-23 (see [section 0](#0-status-after-the-fixes))
+**Status of the findings:** commit `7254a747` (branch `restructure`), 2026-12-23 (see [section 0](#0-status-after-the-fixes))
 
 ---
 
 ## 0. Status after the fixes
 
-The core library is fixed on `master`, the network client on the branch `net-stability`. Sections 1 to 6 and Appendix A describe the reviewed commit `92c44b2`, and their links lead to the code of that commit. The status below each heading describes the current code.
+The core library and the network client are fixed on `master`. Sections 1 to 6 and Appendix A describe the reviewed commit `92c44b2`, and their links lead to the code of that commit. Many files have moved since, see [0.5](#05-split-into-three-libraries). The status below each heading describes the current code.
 
-**In scope:** keys, BIP32, base58/bech32, scripts, transactions, signing, serialization, RNG, memory helpers, AES, the P2P message codec (`protocol.c`), `bitcointool`, option parsing of `bitcoin-send-tx`, CMake and tests.
+**In scope:** keys, BIP32, base58/bech32, scripts, transactions, signing, serialization, RNG, memory helpers, AES (removed since), the P2P message codec (`protocol.c`), `bitcointool`, option parsing of `bitcoin-send-tx`, CMake and tests.
 **Fixed in a second step:** the network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`, `bitcoin-send-tx.c`). The SPV client, its headers database and the handling of connections were rewritten. All findings about them are fixed, except for a part of M-21 (see [0.8](#08-the-network-client)).
 **Out of scope for now (research code):** the wallet (`wallet.c`). **Do not rely on it for real funds:** three high findings are still open there. The network client is safe to run against malicious peers as far as we know, but it hasn't been used much, so it stays experimental.
 
@@ -19,7 +19,7 @@ The core library is fixed on `master`, the network client on the branch `net-sta
 | Critical | 2 | 2 | 0 | 0 | 0 |
 | High | 12 | 8 | 0 | 3 | 1 |
 | Medium | 22 | 18 | 2 | 2 | 0 |
-| Low / Info | 25 | 20 | 5 | 0 | 0 |
+| Low / Info | 25 | 21 | 4 | 0 | 0 |
 
 While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. See [section 7](#7-additional-findings).
 
@@ -33,7 +33,6 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 * The library exits the process when it runs out of memory, and the `ser_*` functions cannot report a failed append (this matters only with a custom allocator that returns NULL).
 * `utils_uint8_to_hex` and `utils_hex_to_uint8` use static buffers: not thread-safe, and they keep the last value until `utils_clear_buffers` is called.
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
-* AES-CBC has no authentication. Callers need their own MAC.
 * `btc_tx_in_copy` leaks an existing script or witness of the destination, and `btc_tx_out_copy` an existing script.
 * The wallet unit test is still disabled. Only the version of the wallet file is tested.
 
@@ -45,7 +44,7 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 * `btc_tx_sign_input` returns the new code `BTC_SIGN_FAILED` if signing fails, and `BTC_SIGN_NO_KEY_MATCH` for a P2SH script that is not the P2SH-P2WPKH of the key.
 * `deser_varlen` refuses non-canonical values and values above 0x02000000. The result is 0 on failure.
 * `utils_hex_to_bin` returns length 0 for invalid hex instead of replacing invalid characters with 0.
-* `struct btc_btree_node` is gone, `btc_btree_tdestroy` is a normal library function, `btc_decode_op_n` was removed, `btc_script_build_witnessprogram` was added.
+* `struct btc_btree_node` is gone, `btc_btree_tdestroy` became a normal library function (and later an internal one of the wallet), `btc_decode_op_n` was removed, `btc_script_build_witnessprogram` was added.
 * `bitcointool`: wrong numbers, unknown commands and trailing transaction data are errors. `hdderive` keeps the depth of the parent key. `hdprintkey` prints the real P2WPKH address.
 * CMake: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2` (option `WITH_FORTIFY`), RELRO/now link flags on Linux and other Unix systems, implicit function declarations and insecure format strings are errors.
 
@@ -90,6 +89,8 @@ How it was checked:
 
 The networking and wallet code is not part of `libbtc` any more. It is in `libbtc_net` and `libbtc_wallet`, and both are off by default. See [doc/architecture.md](doc/architecture.md). None of the findings was fixed by this.
 
+Later, each of the two got its own directory, `net/` and `wallet/`, with its headers, tests and tools. `bitcointool` is in `tools/`. `tx.c` was divided into `tx.c`, `tx_sighash.c` and `tx_sign.c`. The code of the functions didn't change with that.
+
 ### 0.6 Removal of logdb
 
 `src/logdb` was removed. Nothing used it any more: the wallet writes its own file, and `headersdb.h` only included the headers. It also didn't provide the crash safety it was meant for: a file with one incomplete record at the end was refused as a whole, and nothing was synced to disk.
@@ -98,7 +99,7 @@ The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document
 
 ### 0.7 Fuzz targets
 
-Seven libFuzzer targets cover transactions, scripts, addresses, keys, Taproot, the P2P message parsers (`protocol.c`) and the network client (`net.c`, `netspv.c`, `headersdb_file.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). The wallet, which contains all open high findings, is not covered.
+Eight libFuzzer targets cover transactions, scripts, addresses, keys, Taproot, the transaction builder, the P2P message parsers (`protocol.c`) and the network client (`net.c`, `netspv.c`, `headersdb_file.c`), with a short run in CI. The longest run had 135 million inputs under ASan/UBSan, without a finding. (The transaction builder came later, and only had a short run.) To check the targets themselves, ten deliberate mistakes were built into a copy of the library, and all were found. See [doc/fuzzing.md](doc/fuzzing.md). The wallet, which contains all open high findings, is not covered.
 
 ### 0.8 The network client
 
@@ -126,6 +127,17 @@ How it was checked:
 * The calculations (proof of work, difficulty, merkle root) gave the same result as an implementation in Python in 200,000 random comparisons.
 * A sync with the real network: all headers from block 403,201 to 981,342 are valid for the new code, and the blocks of the last hours were downloaded.
 * The fuzz target `fuzz_net`, see [doc/fuzzing.md](doc/fuzzing.md), and `net/test/live_peers.c` with random peers under ASan.
+
+### 0.9 Functions for complete tasks
+
+The core got new functions after the review: a transaction builder (`txbuilder.h`), `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive`, and transactions from and to hex. **Nobody but the author (an AI) has reviewed them yet.** They were compared with the kinds of findings in this document:
+
+* Results of the random number generator, of signing and of key derivation are checked. After an error, there is no key and no transaction, and private keys are erased.
+* The builder refuses invalid keys, addresses of another network, the same input twice, amounts above 21 million bitcoins (also in total), and a fee above 0.1 BTC or 0.1 BTC per 1,000 virtual bytes. It remembers the first error, so a missing output can't become a fee by accident.
+* **It can't check the amounts of the inputs.** They have to come from a trusted source. Only P2TR signatures commit to all of them, see [Signing](doc/architecture.md#signing).
+* Every buffer comes with its size, and none of the functions uses the static buffers of `utils.c`.
+
+Bitcoin Core accepted 83 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.
 
 ---
 
@@ -581,7 +593,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 | L-15 | ✅ Fixed | rewritten. A file that cannot be used is refused and stays as it is, a damaged end is replaced, and the file is synced once per message instead of per header |
 | L-16 | ✅ Fixed | the compiler checks the format of all log messages now, and the library prints nothing by itself |
 | L-17 | ✅ Fixed | the timer has no file descriptor, and failed calls of libevent end the connection |
-| L-18 | 🟡 Partly fixed | sizes checked, key schedule wiped, contract documented; CBC still has no authentication |
+| L-18 | ✅ Fixed | AES was removed, no part of the library used it |
 | L-19 | ✅ Fixed | bech32m added; trezor-crypto removed and all of its symbol names are gone; libsecp256k1 updated to v0.8.0 |
 | L-20 | ✅ Fixed | the code for the wallet that was never compiled is gone, `-f 0` and `-f no` keep the headers in memory |
 | L-21 | ✅ Fixed | the long options of all tools work, and unknown ones are errors |
