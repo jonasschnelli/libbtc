@@ -15,9 +15,11 @@ The node runs in a temporary directory, without connections to other nodes. An e
 node on the same computer isn't touched.
 """
 
-import os, random, shutil, sqlite3, subprocess, sys, tempfile
+import os, random, shutil, subprocess, sys, tempfile
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "test"))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path[:0] = [os.path.join(ROOT, "test"), os.path.join(ROOT, "contrib")]
+import logdb
 from regtest_node import Node, RPCError, find_bitcoind, free_port
 
 ROUNDS = 12
@@ -87,9 +89,10 @@ class Tests:
 
         # the same key in both. There is no command that prints it, because nobody should need that
         self.wallet("create", stdin="\n") # no password, so the key is readable
-        db = sqlite3.connect(os.path.join(self.directory, "wallet-regtest.db"))
-        master = db.execute("SELECT value FROM secrets").fetchone()[0]
-        db.close()
+        commits = logdb.read(os.path.join(self.directory, "wallet-regtest.db"))[0]
+        kind, secret = commits[0][1]
+        self.check("the key isn't encrypted", (logdb.SECRET, bytes([logdb.SECRET_XPRV, logdb.ENCRYPTION_NONE])), (kind, secret[:2]))
+        master = secret[2:].decode()
         rpc("createwallet", "same", False, True)
         descriptor = "wpkh(%s/84h/1h/0h/0/*)" % master
         self.descriptor = descriptor = descriptor + "#" + rpc("getdescriptorinfo", descriptor)["checksum"]

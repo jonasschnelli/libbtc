@@ -36,7 +36,7 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 
 | Command | What it does |
 |---|---|
-| `create` | Makes a new wallet, with a [password](#the-password) if you want. It never overwrites a file |
+| `create` | Makes a new wallet, with a [password](#the-password) if you want. It never overwrites a file. `--format sqlite` selects the other [format of the file](#the-file) |
 | `checkpassword` | Tests if you still know the password, and if somebody has [changed the file](#verify-an-address). No other command needs the password, except with `--verify` |
 | `sync` | Gets the headers of the block chain, and all blocks since the last sync |
 | `getbalance` | The total balance, up to the block of the last sync |
@@ -132,6 +132,7 @@ There are two formats. Both can do the same, and the file knows which one it is:
 |---|---|---|
 | What it is | A file that only grows at its end, see [logdb.md](logdb.md) | A [SQLite](https://sqlite.org) database |
 | Good for | Everything | Looking at the content with SQL |
+| `bitcoin-wallet create` | `--format logdb`, or nothing | `--format sqlite` |
 | A new wallet | 0.4 KB | 32 KB |
 | Each block | 69 bytes, or 45 if several are written together. They stay in the file, so one year needs up to 3.6 MB | Only the last 1,000 stay |
 
@@ -146,9 +147,20 @@ Only the master key is irreplaceable. The rest can be found again in the blocks.
 * **After an error of the disk,** the wallet goes back to what is in the file, and can still be used. If waiting for the disk has failed, it has to be opened again before it can write.
 * **Backup:** close the wallet, then copy the file. Nobody can spend with an encrypted copy without the password, but everybody can see its addresses and payments. A `wallet.db-journal` next to a SQLite file belongs to a crash. Don't delete it, SQLite needs it to repair the file.
 
-### The tables of a SQLite file
+### Look into the file
 
-The program `sqlite3` can show them:
+[contrib/logdb.py](../contrib/logdb.py) prints all records of the default format. It doesn't need libbtc, and never prints the master key:
+
+```
+$ contrib/logdb.py wallet.db
+Commit 1
+  WALLET      genesis block 0000...e26f, created 2026-12-24 05:36:12 UTC, account xpub...
+  SECRET      type 1, encrypted, salt 5c0f..., N 131072, r 8, p 1
+Commit 2
+  NEXT_INDEX  1
+```
+
+For a SQLite file, there is the program `sqlite3`. These are the tables:
 
 | Table | Content |
 |---|---|
@@ -166,4 +178,4 @@ The program `sqlite3` can show them:
 
 The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They run with both formats, and also open damaged files and copies from the middle of a change. [logdb.md](logdb.md#how-it-was-tested) has more about crashes and errors of the disk. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
 
-`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. For `--verify`, it replaces the public key or the whole wallet, takes an address, and restores the file. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key. At the end, the type, the path and the received amount of all 106 addresses were the same too.
+`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. It does this with both formats, and kills the program at random times: no address is printed twice. A second implementation of [logdb](logdb.md) in Python calculates the unspent outputs from the file, and gets the same ones. For `--verify`, it replaces the public key or the whole wallet, takes an address, and restores the file. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key. At the end, the type, the path and the received amount of all 106 addresses were the same too.

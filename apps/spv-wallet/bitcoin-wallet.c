@@ -34,8 +34,9 @@ static const struct option long_options[] = {
     {"headers", required_argument, NULL, 'f'},
     {"ips", required_argument, NULL, 'i'},
     {"debug", no_argument, NULL, 'd'},
-    {"details", no_argument, NULL, 'D'}, /* no short option, like the next one */
+    {"details", no_argument, NULL, 'D'}, /* no short option, like the next two */
     {"verify", no_argument, NULL, 'V'},
+    {"format", required_argument, NULL, 'F'},
     {"version", no_argument, NULL, 'v'},
     {"help", no_argument, NULL, 'h'},
     {NULL, 0, NULL, 0}};
@@ -45,6 +46,7 @@ typedef struct command_options_ {
     bool details;
     bool verify;
     const char* address; /* the argument of addressinfo */
+    const char* format;  /* only for create, NULL: the default */
 } command_options;
 
 static void print_version(void)
@@ -77,6 +79,7 @@ static void print_usage(FILE* out)
     fprintf(out, "      --details          getnewaddress, listaddresses: also print the type and the path of the key\n");
     fprintf(out, "      --verify           getnewaddress, listaddresses, addressinfo: ask for the password, and test if the addresses\n");
     fprintf(out, "                         really belong to the key of the wallet. Otherwise somebody could have changed the file\n");
+    fprintf(out, "      --format <format>  create: the format of the wallet file, logdb (default) or sqlite\n");
     fprintf(out, "  -v, --version          print the version\n");
     fprintf(out, "  -h, --help             print this text\n");
     fprintf(out, "\nIn a script, the password is the first line of stdin. An empty line means no password.\n");
@@ -136,7 +139,17 @@ static bool print_error(const char* name, btc_error error)
     return false;
 }
 
-static bool create_wallet(const char* wallet_file, const btc_chainparams* chain)
+/* returns false if there is no such format */
+static bool find_format(const char* name, btc_wallet_format* format_out)
+{
+    *format_out = BTC_WALLET_FORMAT_LOGDB;
+    if (!name || strcmp(name, "logdb") == 0)
+        return true;
+    *format_out = BTC_WALLET_FORMAT_SQLITE;
+    return strcmp(name, "sqlite") == 0;
+}
+
+static bool create_wallet(const char* wallet_file, btc_wallet_format format, const btc_chainparams* chain)
 {
     /* btc_wallet_create refuses to overwrite a file too, but nobody should have to invent a password first */
     FILE* file = fopen(wallet_file, "rb");
@@ -149,7 +162,7 @@ static bool create_wallet(const char* wallet_file, const btc_chainparams* chain)
     if (!read_password(true, password))
         return false;
     btc_wallet* wallet;
-    btc_error error = btc_wallet_create(wallet_file, BTC_WALLET_FORMAT_SQLITE, chain, password, &wallet);
+    btc_error error = btc_wallet_create(wallet_file, format, chain, password, &wallet);
     btc_mem_zero(password, sizeof(password));
     if (error)
         return print_error(wallet_file, error);
@@ -361,8 +374,11 @@ static int find_command(const char* name)
 
 static bool run_command(int command, const char* wallet_file, const sync_options* sync, const command_options* options)
 {
-    if (command == COMMAND_CREATE)
-        return create_wallet(wallet_file, sync->chain);
+    if (command == COMMAND_CREATE) {
+        btc_wallet_format format;
+        find_format(options->format, &format); /* main has checked the name */
+        return create_wallet(wallet_file, format, sync->chain);
+    }
 
     btc_wallet* wallet;
     btc_error error = btc_wallet_open(wallet_file, sync->chain, &wallet);
@@ -400,7 +416,8 @@ int main(int argc, char* argv[])
     int opt;
     const char* wallet_file = NULL;
     sync_options options = {&btc_chainparams_main, NULL, NULL, false};
-    command_options output = {false, false, NULL};
+    command_options output = {false, false, NULL, NULL};
+    btc_wallet_format format;
 
     while ((opt = getopt_long_only(argc, argv, "trw:f:i:dvh", long_options, NULL)) != -1) {
         switch (opt) {
@@ -428,6 +445,9 @@ int main(int argc, char* argv[])
         case 'V':
             output.verify = true;
             break;
+        case 'F':
+            output.format = optarg;
+            break;
         case 'v':
             print_version();
             return EXIT_SUCCESS;
@@ -442,7 +462,7 @@ int main(int argc, char* argv[])
     const int command = optind < argc ? find_command(argv[optind]) : -1;
     const int arguments = command == COMMAND_ADDRESS_INFO ? 2 : 1; /* with the command */
     if (command < 0 || argc - optind != arguments || (output.details && !commands[command].has_details) ||
-        (output.verify && !commands[command].has_verify)) {
+        (output.verify && !commands[command].has_verify) || (output.format && command != COMMAND_CREATE) || !find_format(output.format, &format)) {
         print_usage(stderr);
         return EXIT_FAILURE;
     }

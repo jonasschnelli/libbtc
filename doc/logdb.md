@@ -2,7 +2,7 @@
 
 logdb is the default file format of [the wallet](wallet.md): a file that only grows at its end. After a crash or a power failure, the last change is there completely or not at all, and everything before it is untouched.
 
-This document is complete enough to write another program that reads the files. The code is in [logdb.c](../wallet/src/logdb.c), and its interface in [logdb.h](../wallet/src/logdb.h). It isn't a part of the public interface of libbtc.
+This document is complete enough to write another program that reads the files. There is one already, [contrib/logdb.py](../contrib/logdb.py): it prints the content of a file. The code of libbtc is in [logdb.c](../wallet/src/logdb.c), and its interface in [logdb.h](../wallet/src/logdb.h). It isn't a part of the public interface.
 
 * [The idea](#the-idea)
 * [The format](#the-format), with an [example](#example)
@@ -191,5 +191,7 @@ Several readers at the same time would be possible with a shared lock, without a
 | The file is open in the same program, in another one, in one that was killed, or it is replaced | See [Lock](#lock) |
 
 The wallet has its own tests with this format in [wallet_tests.c](../wallet/test/wallet_tests.c). They write records that the wallet never writes, with right checksums. They kill it at more than 150 random writes, let random calls of the system fail, and compare the wallet with a second implementation after each one. All blocks are found again, and no address is given out twice.
+
+`tooltests_wallet.py` reads the files of `bitcoin-wallet` with [contrib/logdb.py](../contrib/logdb.py), which was written with this document. It calculates the same blocks, transactions and unspent outputs as the program.
 
 Nothing here has pulled the plug of a real computer.

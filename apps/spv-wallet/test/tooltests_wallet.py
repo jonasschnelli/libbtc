@@ -4,17 +4,19 @@
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 """Tests bitcoin-wallet, in the current directory. It doesn't need the internet, the node is written in Python"""
 
-import os, re, select, shutil, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
+import os, random, re, select, shutil, signal, socket, sqlite3, stat, struct, sys, tempfile, threading, time
 from subprocess import PIPE, Popen, run
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "net", "test")]
+sys.path[:0] = [ROOT, os.path.join(ROOT, "net", "test"), os.path.join(ROOT, "contrib")]
+import logdb
 from tooltests import tool_command
 from tooltests_net import double_sha256, regtest_chain, run_spv_peer
 
 COIN = 100000000
 PASSWORD = "correct horse ~!"
 WITNESS_BLOCK = 0x40000002
+FORMAT = "logdb" # of new wallets, main changes it
 
 
 def fail(message, output=""):
@@ -24,6 +26,8 @@ def fail(message, output=""):
 
 def wallet(directory, args, code=0, network=True, stdin=""):
     """returns the output and the messages"""
+    if "create" in args and FORMAT != "logdb":
+        args = ["--format", FORMAT] + args
     result = run(tool_command("bitcoin-wallet") + (["--regtest"] if network else []) + args, cwd=directory, input=stdin.encode(), stdout=PIPE, stderr=PIPE, timeout=120)
     output, messages = result.stdout.decode(), result.stderr.decode()
     if result.returncode != code:
@@ -93,11 +97,135 @@ def add_block(blocks, txs, coinbase_script=b"\x51"):
     blocks.append((double_sha256(header), header, txs))
 
 
+def is_logdb(file):
+    with open(file, "rb") as f:
+        return f.read(5) == b"logdb"
+
+
+def lock_file(file):
+    """like another program that has opened the wallet. Returns a function that unlocks it"""
+    if is_logdb(file):
+        import fcntl
+        f = open(file, "rb")
+        fcntl.flock(f, fcntl.LOCK_EX)
+        return f.close
+    db = sqlite3.connect(file, isolation_level=None)
+    db.execute("BEGIN EXCLUSIVE")
+    return db.close
+
+
+def change_sqlite(file, statements, other=None):
+    db = sqlite3.connect(file)
+    if other:
+        db.execute("ATTACH ? AS other", (other,))
+    for statement in statements:
+        db.execute(statement)
+    db.commit()
+    db.close()
+
+
+def get_next_index(file):
+    if is_logdb(file):
+        indexes = [data for commit in logdb.read(file)[0] for kind, data in commit if kind == logdb.NEXT_INDEX]
+        return struct.unpack("<I", indexes[-1])[0] if indexes else 0
+    db = sqlite3.connect(file)
+    index = db.execute("SELECT value FROM meta WHERE key = 'next_index'").fetchone()[0]
+    db.close()
+    return index
+
+
+def set_next_index(file, index):
+    if is_logdb(file):
+        # a wallet never makes the index smaller, so the old records have to disappear
+        commits = [[record for record in commit if record[0] != logdb.NEXT_INDEX] for commit in logdb.read(file)[0]]
+        logdb.write(file, [commit for commit in commits if commit] + [[(logdb.NEXT_INDEX, struct.pack("<I", index))]])
+    else:
+        change_sqlite(file, ["UPDATE meta SET value = %d WHERE key = 'next_index'" % index])
+
+
+def replace_keys(file, other, everything):
+    """what an attacker does, who can write to the file: take the public key of another wallet, or also its master key"""
+    if is_logdb(file):
+        commits, (new_wallet, new_secret) = logdb.read(file)[0], logdb.read(other)[0][0]
+        old_wallet, old_secret = commits[0]
+        commits[0] = [(logdb.WALLET, old_wallet[1][:40] + new_wallet[1][40:]), new_secret if everything else old_secret]
+        logdb.write(file, commits)
+        return
+    change_sqlite(file, ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'account') WHERE key = 'account'"], other)
+    if everything:
+        change_sqlite(file, ["DROP TRIGGER main.secrets_delete", "DELETE FROM main.secrets", "INSERT INTO main.secrets SELECT * FROM other.secrets"], other)
+
+
+def parse_transaction(data):
+    """the inputs (txid, n) and the amounts of the outputs. Only for small transactions without witnesses, like the ones here"""
+    inputs, amounts, position = [], [], 5
+    for _ in range(data[4]):
+        txid, n, script_size = struct.unpack("<32sIB", data[position:position + 37])
+        inputs.append((txid, n))
+        position += 37 + script_size + 4
+    count = data[position]
+    position += 1
+    for _ in range(count):
+        amount, script_size = struct.unpack("<qB", data[position:position + 9])
+        amounts.append(amount)
+        position += 9 + script_size
+    return inputs, amounts
+
+
+def check_records(directory, file, chain):
+    """calculate the state of the wallet from its file, only with the documentation, and compare it with the program"""
+    commits, incomplete = logdb.read(file)
+    check(False, incomplete, "an interrupted write")
+    check([logdb.WALLET, logdb.SECRET], [kind for kind, _ in commits[0]], "wrong first commit")
+    genesis, created = struct.unpack("<32sQ", commits[0][0][1][:40])
+    check(chain[0][0], genesis, "wrong genesis block")
+    check(True, 0 <= time.time() - created < 3600, "wrong time of the creation")
+    check((b"tpub", logdb.SECRET_XPRV, logdb.ENCRYPTION_NONE, b"tprv"), (commits[0][0][1][40:44], commits[0][1][1][0], commits[0][1][1][1], commits[0][1][1][2:6]), "wrong keys")
+
+    blocks, txs = [], []
+    for kind, data in [record for commit in commits[1:] for record in commit]:
+        if kind == logdb.BLOCK:
+            blocks.append(struct.unpack("<I32sI", data))
+        elif kind == logdb.UNDO:
+            height = struct.unpack("<I", data)[0]
+            blocks = [block for block in blocks if block[0] < height]
+            txs = [tx for tx in txs if tx[0] < height]
+        elif kind == logdb.TX:
+            height, position, timestamp, count = struct.unpack("<IIII", data[:16])
+            outputs = [struct.unpack("<II", data[16 + 8 * i:24 + 8 * i]) for i in range(count)]
+            txs.append((height, position, timestamp, outputs, data[16 + 8 * count:]))
+        else:
+            check(logdb.NEXT_INDEX, kind, "wrong type of a record")
+    # the last blocks, and the transactions that are really in them
+    check([(height, chain[height][0], struct.unpack("<I", chain[height][1][68:72])[0]) for height, _, _ in blocks], blocks, "wrong blocks")
+    check(len(chain) - 1, blocks[-1][0], "wrong last block")
+    unspent = {}
+    for height, position, timestamp, outputs, raw in txs:
+        check((chain[height][2][position], struct.unpack("<I", chain[height][1][68:72])[0]), (raw, timestamp), "wrong transaction")
+        inputs, amounts = parse_transaction(raw)
+        for spent in inputs:
+            unspent.pop(spent, None)
+        for n, key in outputs:
+            unspent[(double_sha256(raw), n)] = (amounts[n], key)
+    addresses = [line.split()[0] for line in wallet(directory, ["listaddresses"])[0].splitlines()]
+    check(len(addresses), get_next_index(file), "wrong next index")
+    expected = sorted("%d.%08d BTC  %s  %s:%d" % (amount // COIN, amount % COIN, addresses[key], txid[::-1].hex(), n) for (txid, n), (amount, key) in unspent.items())
+    check(expected, sorted("  ".join(line.split("  ")[1:4]) for line in wallet(directory, ["listunspent"])[0].splitlines()), "wrong outputs in the file")
+    check(True, len(expected) > 3, "not enough outputs for the test")
+
+    # the program that prints a file
+    output = run([sys.executable, os.path.join(ROOT, "contrib", "logdb.py"), file], stdout=PIPE, check=True).stdout.decode()
+    check(sum(len(commit) + 1 for commit in commits), len(output.splitlines()), "logdb.py doesn't print everything")
+    if "tprv" in output or commits[0][1][1][2:].decode() in output:
+        fail("logdb.py prints the master key")
+
+
 def test_arguments(directory):
     # an option for another command isn't ignored
     for args in [], ["unknown"], ["getbalance", "1"], ["--unknown", "getbalance"], ["--wallet"], ["addressinfo"], ["addressinfo", "1", "2"], ["getnewaddress", "1"], \
             ["--details"], ["--details", "getbalance"], ["--details", "create"], ["--details", "sync"], ["--details", "addressinfo", "1"], \
-            ["--verify"], ["--verify", "getbalance"], ["--verify", "create"], ["--verify", "sync"], ["--verify", "checkpassword"], ["--verify", "addressinfo"]:
+            ["--verify"], ["--verify", "getbalance"], ["--verify", "create"], ["--verify", "sync"], ["--verify", "checkpassword"], ["--verify", "addressinfo"], \
+            ["--format"], ["--format", "logdb"], ["--format", "logdb", "sync"], ["--format", "sqlite", "getbalance"], ["--format", "text", "create"], ["--format", "", "create"]:
         messages = wallet(directory, args, code=1)[1]
         if "Usage: bitcoin-wallet" not in messages:
             fail("no help for %s" % args, messages)
@@ -132,8 +260,10 @@ def test_files(directory):
         fail("no error without a node")
     with open(os.path.join(directory, "other.db"), "wb") as f:
         f.write(b"something else")
-    if "this isn't a headers file" not in wallet(directory, ["--headers", "other.db", "sync"], code=1)[1]:
-        fail("no error with a wrong headers file")
+    for option in "--headers", "-f":
+        if "this isn't a headers file" not in wallet(directory, [option, "other.db", "sync"], code=1)[1]:
+            fail("no error with a wrong headers file")
+    check("Error: other.db: invalid data\n", wallet(directory, ["-w", "other.db", "getbalance"], code=1)[1], "wrong error for another file")
 
 
 def test_sync(directory):
@@ -220,12 +350,16 @@ def test_sync(directory):
     if third in (first, second):
         fail("an address was used again", third)
 
+    file = os.path.join(directory, "wallet-regtest.db")
+    if FORMAT == "logdb":
+        check_records(directory, file, wrong)
+
     # another program uses the wallet
-    db = sqlite3.connect(os.path.join(directory, "wallet-regtest.db"), isolation_level=None)
-    db.execute("BEGIN EXCLUSIVE")
+    unlock = lock_file(file)
     if "used by another program" not in wallet(directory, ["getbalance"], code=1)[1]:
         fail("no error for a locked file")
-    db.close()
+    unlock()
+    wallet(directory, ["getbalance"])
 
 
 def info(address, index, received="0.00000000", account="m/84h/1h/0h", verified="no"):
@@ -253,10 +387,7 @@ def test_addresses(directory):
 
     # Another copy of the file has given out more addresses. 2 + 100 are known
     shutil.copy(file, os.path.join(directory, "newer.db"))
-    db = sqlite3.connect(os.path.join(directory, "newer.db"))
-    db.execute("UPDATE meta SET value = 101 WHERE key = 'next_index'")
-    db.commit()
-    db.close()
+    set_next_index(os.path.join(directory, "newer.db"), 101)
     last, unknown = [wallet(directory, ["-w", "newer.db", "getnewaddress"])[0].strip() for _ in range(2)]
     warning = "Warning: wallet-regtest.db hasn't given out this address yet. It could be an old backup, then getnewaddress returns used addresses again\n"
     check((info(last, 101), no_block + warning), wallet(directory, ["addressinfo", last]), "wrong info about the last address")
@@ -274,21 +405,6 @@ def test_addresses(directory):
     check(info(address, 0, account="m/84h/0h/0h"), wallet(directory, ["-w", "main.db", "addressinfo", address], network=False)[0], "wrong info on the main network")
 
 
-def change_file(file, sql, other=None):
-    """what an attacker does, who can write to the file. other: another wallet file, as the database other"""
-    db = sqlite3.connect(file)
-    if other:
-        db.execute("ATTACH ? AS other", (other,))
-    for statement in sql:
-        db.execute(statement)
-    db.commit()
-    db.close()
-
-
-REPLACE_ACCOUNT = ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'account') WHERE key = 'account'"]
-REPLACE_ALL = REPLACE_ACCOUNT + ["DROP TRIGGER main.secrets_delete", "DELETE FROM main.secrets", "INSERT INTO main.secrets SELECT * FROM other.secrets"]
-
-
 def test_verify(directory):
     """compare the addresses with the master key"""
     no_block = "No block is known yet, use the command sync\n"
@@ -298,12 +414,6 @@ def test_verify(directory):
     replaced = "Error: wallet-regtest.db has no password, the key in it isn't encrypted. If you have set one, somebody has changed the file, so don't use its addresses\n"
     file, original, attacker = [os.path.join(directory, name) for name in ("wallet-regtest.db", "original.db", "attacker.db")]
     correct = PASSWORD + "\n"
-
-    def next_index():
-        db = sqlite3.connect(file)
-        index = db.execute("SELECT value FROM meta WHERE key = 'next_index'").fetchone()[0]
-        db.close()
-        return index
 
     wallet(directory, ["create"], stdin=correct)
     first, messages = wallet(directory, ["getnewaddress", "--verify"], stdin=correct)
@@ -326,7 +436,7 @@ def test_verify(directory):
     for command in commands:
         for stdin, error in ("wrong\n", "wallet-regtest.db: wrong password"), ("\n", "wallet-regtest.db: wrong password"), ("", "there is no password in the input"):
             check("Error: %s\n" % error, wallet(directory, command + ["--verify"], code=1, stdin=stdin)[1], "wrong error of %s for %r" % (command, stdin))
-    check(3, next_index(), "an address was used up")
+    check(3, get_next_index(file), "an address was used up")
     # nobody has to type the password for something that isn't an address
     check("Error: 1: invalid address\n", wallet(directory, ["addressinfo", "--verify", "1"], code=1)[1], "wrong error for an invalid address")
 
@@ -336,13 +446,14 @@ def test_verify(directory):
     wallet(directory, ["create"], stdin="\n")
     foreign = wallet(directory, ["getnewaddress"])[0].strip()
     os.rename(file, attacker)
-    for sql, error in (REPLACE_ACCOUNT, changed), (REPLACE_ALL, replaced):
+    for everything, error in (False, changed), (True, replaced):
         shutil.copy(original, file)
-        change_file(file, sql + ["UPDATE main.meta SET value = 0 WHERE key = 'next_index'"], attacker)
+        replace_keys(file, attacker, everything)
+        set_next_index(file, 0)
         check((foreign + "\n", ""), wallet(directory, ["getnewaddress"]), "the attack doesn't work without the password")
         for command in commands + (["addressinfo", foreign],):
             check(error, wallet(directory, command + ["--verify"], code=1, stdin=correct)[1], "%s didn't notice the attack" % command)
-        check(1, next_index(), "an address was used up")
+        check(1, get_next_index(file), "an address was used up")
 
         # The attacker restores the file. The wallet is right again, but not the address that it has printed before
         shutil.copy(original, file)
@@ -392,7 +503,7 @@ def test_password(directory):
     # somebody replaces the public key, to get the payments. It is the one of m/84h/1h/0h of another wallet
     os.rename(file, os.path.join(directory, "changed.db"))
     wallet(directory, ["create"], stdin="\n")
-    change_file(os.path.join(directory, "changed.db"), REPLACE_ACCOUNT, file)
+    replace_keys(os.path.join(directory, "changed.db"), file, False)
     messages = wallet(directory, ["--wallet", "changed.db", "checkpassword"], code=1, stdin=PASSWORD + "\n")[1]
     check("Error: the addresses of changed.db don't belong to its key. Don't use them, the file was changed\n", messages, "the changed file was accepted")
 
@@ -487,10 +598,45 @@ def test_terminal(directory):
     check(1, len(wallet(directory, ["listaddresses"])[0].splitlines()), "an address was used up")
 
 
+def test_formats(directory):
+    """the format only matters for create"""
+    for name, args, start in ("default.db", [], b"logdb\r\n\x1a"), ("logdb.db", ["--format", "logdb"], b"logdb\r\n\x1a"), ("sqlite.db", ["--format", "sqlite"], b"SQLite format 3\0"):
+        wallet(directory, ["-w", name] + args + ["create"], stdin=PASSWORD + "\n")
+        with open(os.path.join(directory, name), "rb") as f:
+            check(start, f.read(len(start)), "wrong format of %s" % name)
+        wallet(directory, ["-w", name, "getnewaddress", "--verify"], stdin=PASSWORD + "\n")
+
+
+def test_kill(directory):
+    """the program is killed at any time. No address is printed twice, and the wallet can always be opened"""
+    wallet(directory, ["create"], stdin="\n")
+    start = time.time()
+    addresses = [wallet(directory, ["getnewaddress"])[0]]
+    duration = time.time() - start
+    generator = random.Random(1)
+    killed = 0
+    for _ in range(60):
+        process = Popen(tool_command("bitcoin-wallet") + ["--regtest", "getnewaddress"], cwd=directory, stdout=PIPE, stderr=PIPE)
+        time.sleep(generator.random() * duration * 1.2)
+        process.kill()
+        output, messages = process.communicate()
+        killed += process.returncode < 0
+        check((True, b""), (process.returncode in (0, -signal.SIGKILL), messages), "wrong end")
+        if output:
+            addresses.append(output.decode())
+    addresses.append(wallet(directory, ["getnewaddress"])[0])
+    check(len(addresses), len(set(addresses)), "an address was printed twice")
+    check((True, True), (killed > 0, len(addresses) > 2), "the test needs both, killed and complete programs")
+
+
 def main():
-    for test in test_arguments, test_files, test_addresses, test_verify, test_password, test_terminal, test_sync:
-        with tempfile.TemporaryDirectory() as directory:
-            test(directory)
+    global FORMAT
+    for FORMAT in "logdb", "sqlite":
+        # the others have nothing to do with the file
+        extra = [test_arguments, test_terminal, test_formats] if FORMAT == "logdb" else []
+        for test in extra + [test_files, test_addresses, test_verify, test_password, test_kill, test_sync]:
+            with tempfile.TemporaryDirectory() as directory:
+                test(directory)
 
 
 if __name__ == "__main__":
