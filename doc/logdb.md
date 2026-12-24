@@ -96,7 +96,7 @@ A file with two commits, 104 bytes. The salt is `00 01 02 ... 0b`, a real one is
 * **The first commit is always `WALLET` and `SECRET`,** in this order and nothing else. They are an error anywhere else, so nothing that is written later can replace the key.
 * **`SECRET`:** the first byte is 1 for the extended private key of the root as text (`xprv...`). The encryption is 0 for none, or 1 for scrypt and ChaCha20-Poly1305. [wallet.md](wallet.md#the-password) explains how to decrypt it.
 * **`NEXT_INDEX`** never gets smaller. It is 0 if there is no such record.
-* **`TX`** comes before the `BLOCK` that contains it, in the order of the block. The outputs are sorted by their position. Transactions that only spend have none. The amounts, and which output is spent, follow from the transactions.
+* **`TX`** comes before the `BLOCK` that contains it, in the order of the block. The outputs are sorted by their position. Transactions that only spend have none. The indexes of the keys are smaller than the last `NEXT_INDEX`: if somebody pays to an address that wasn't given out, a new `NEXT_INDEX` comes first. The amounts, and which output is spent, follow from the transactions.
 * **`BLOCK`** is the block after the last one. The first one, and the first one after everything was undone, can have any height.
 * **`UNDO`** removes all blocks and transactions with this height or a higher one. What they have spent is unspent again.
 * Hashes and transactions have the same bytes as in the P2P protocol. Programs usually show a hash in the reverse order.

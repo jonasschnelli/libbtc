@@ -828,6 +828,7 @@ void test_wallet_damaged_content(void)
         {"UPDATE txs SET time = 'now'", BTC_ERR_INVALID_DATA},
         {"UPDATE txs SET height = 3 WHERE height = 2", BTC_ERR_INVALID_DATA}, /* there is no such block */
         {"UPDATE txs SET height = 1, position = 1", BTC_ERR_INVALID_DATA},    /* two at the same place */
+        {"UPDATE meta SET value = 0 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA}, /* this one was given out */
         {"UPDATE outputs SET key_index = 1", BTC_ERR_INVALID_DATA},
         {"UPDATE outputs SET key_index = 100000", BTC_ERR_INVALID_DATA},
         {"UPDATE outputs SET key_index = -1", BTC_ERR_INVALID_DATA},
@@ -1043,6 +1044,9 @@ void test_wallet_damaged_records(void)
         {2, 0, "", 4, BTC_ERR_INVALID_DATA},
         {2, 0, "", 1, BTC_ERR_INVALID_DATA},
         {2, 0, "", 0, BTC_OK},
+        {4, 1, "07", -1, BTC_ERR_INVALID_DATA}, /* the payment to key 7 needs an 8 */
+        {4, 1, "09", -1, BTC_OK},
+        {4, 0, "", 0, BTC_ERR_INVALID_DATA},
         /* types of a newer version */
         {2, -2, "07", -1, BTC_ERR_NEWER_VERSION},
         {2, -2, "00", -1, BTC_ERR_NEWER_VERSION},

@@ -254,6 +254,9 @@ static btc_error apply_outputs(btc_wallet* wallet, const wallet_record* record, 
         uint32_t key_index;
         if (entry->n >= tx->vout->len || (i > 0 && entry->n <= record->tx.outputs[i - 1].n))
             return BTC_ERR_INVALID_DATA;
+        /* find_new_keys has moved the index before. Otherwise, the wallet would give out a used address */
+        if (entry->key_index >= wallet->next_index)
+            return BTC_ERR_INVALID_DATA;
         const btc_tx_out* out = vector_idx(tx->vout, entry->n);
         if (!find_key_of_script(wallet, out->script_pubkey, &key_index) || key_index != entry->key_index ||
             !is_valid_amount(out->value) || out->value > INT64_MAX - wallet->total_received)
