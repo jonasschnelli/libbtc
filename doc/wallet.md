@@ -4,6 +4,51 @@
 
 It has one master key and only one type of address, P2WPKH (`bc1q...`). An application gives it complete blocks, and the wallet keeps the transactions that belong to its keys. It has no networking of its own. [wallet.h](../wallet/include/btc/wallet.h) describes every function.
 
+`bitcoin-wallet` is the program that connects it with the network client of `libbtc_net`. Most people only need this program.
+
+## The program bitcoin-wallet
+
+It needs libevent and SQLite, and isn't built by default:
+
+```
+cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+cmake --build build -j
+cd build
+```
+
+```
+$ ./bitcoin-wallet create
+Created wallet.db. The key in it isn't encrypted, so don't let anybody read this file.
+$ ./bitcoin-wallet getnewaddress
+bc1qa33jmm7veu732kdz42ury2dkpe7zkjrnzehgwv
+$ ./bitcoin-wallet sync
+Get the headers...
+Headers up to block 981398
+Get 13 blocks...
+Block 981398 (2026-12-24 05:37:49 UTC), 13 of 13
+Up to block 981398 (2026-12-24 05:37:49 UTC)
+$ ./bitcoin-wallet getbalance
+Up to block 981398 (2026-12-24 05:37:49 UTC)
+0.00000000 BTC
+```
+
+| Command | What it does |
+|---|---|
+| `create` | Makes a new wallet. It never overwrites a file |
+| `sync` | Gets the headers of the block chain, and all blocks since the last sync |
+| `getbalance` | The total balance, up to the block of the last sync |
+| `getnewaddress` | The next address that was never used |
+| `listaddresses` | All addresses, with the amount that each one has received |
+| `listunspent` | The outputs that aren't spent |
+| `listtransactions` | All transactions, also those that only spend |
+
+* **How `sync` works:** the headers come first, from the last checkpoint before the wallet was created. Then it undoes the blocks that aren't part of the best chain any more, and downloads the next ones from several nodes at the same time. No block is stored, only the transactions of the wallet.
+* **It downloads complete blocks,** so no node learns the addresses. But that is about 250 MB for each day. If it is interrupted, the next `sync` continues where it was.
+* **It can't check if a transaction is valid,** only that miners have put work into its block. So wait for some confirmations. `listunspent` and `listtransactions` print their number. [The security review](../SECURITY_REVIEW.md#08-the-network-client) lists what else the network client can't do.
+* **Files:** `wallet.db` and `headers.db` in the current directory. `headers.db` is the same file that `bitcoin-spv` uses. It can be deleted, `sync` gets it again. The test networks (`--testnet`, `--regtest`) have their own files. `--wallet` and `--headers` select others.
+* **In scripts:** results go to stdout, messages and errors to stderr. The exit code is 1 after an error.
+* Bitcoin Core also has a program with the name `bitcoin-wallet`. Only one of them can be in the same directory.
+
 ## Keys and addresses
 
 * `btc_wallet_create` makes a random master key and remembers the time. No block from before that time (minus two hours, because the time in a block can be wrong) can contain a payment to it, so none of them has to be downloaded.
@@ -44,3 +89,5 @@ Only the master key is irreplaceable. The rest can be found again in the blocks.
 ## How it was checked
 
 The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They also open damaged files and copies from the middle of a transaction. Of 18 deliberate mistakes in a copy of the code, the tests found all.
+
+`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key.

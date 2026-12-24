@@ -64,8 +64,8 @@ jobs:
           - name: Linux, gcc
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-            tests: 5
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+            tests: 6
 
           # with all Taproot spends of Bitcoin Core, the repository only has the smallest ones of each kind
           - name: Linux, clang, all Taproot vectors
@@ -73,29 +73,29 @@ jobs:
             cc: clang
             all_vectors: true
             cmake_args: >-
-              -DWITH_NET=ON -DWITH_WALLET=ON -DTAPROOT_VECTORS=all_vectors.h -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
-            tests: 5
+              -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DTAPROOT_VECTORS=all_vectors.h -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+            tests: 6
 
           - name: Linux, gcc, shared libraries
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DBUILD_SHARED_LIBS=ON
-            tests: 5
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DBUILD_SHARED_LIBS=ON
+            tests: 6
 
           # on Linux, ASan also reports memory leaks (LeakSanitizer)
           - name: Linux, ASan + UBSan
             os: ubuntu-latest
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
-            tests: 13 # with the 8 fuzz targets, only the inputs in the repository
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DWITH_FUZZ=ON
+            tests: 14 # with the 8 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
             cc: gcc
             valgrind: true
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-            tests: 5
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+            tests: 6
 
           - name: Linux, 32 bit
             os: ubuntu-latest
@@ -126,8 +126,8 @@ jobs:
           - name: Linux, arm64
             os: ubuntu-24.04-arm
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON
-            tests: 5
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+            tests: 6
 
           # no networking: libbtc doesn't initialize Winsock (WSAStartup)
           - name: Windows, MinGW-w64 gcc
@@ -238,6 +238,7 @@ jobs:
         run: |
           python3 ../tooltests.py
           python3 ../net/test/tooltests_net.py
+          python3 ../apps/spv-wallet/test/tooltests_wallet.py
 
   # The core must not need anything from the other parts, see doc/architecture.md
   core:
@@ -345,7 +346,8 @@ jobs:
       - name: Tests
         run: ctest --test-dir build -V --timeout 600
 
-  # Bitcoin Core has to accept and mine the transactions that libbtc creates
+  # Bitcoin Core has to accept and mine the transactions that libbtc creates, and the wallet has to find
+  # the same coins
   regtest:
     name: Transactions with Bitcoin Core
     runs-on: ubuntu-latest
@@ -367,14 +369,19 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -DWITH_TOOLS=OFF
-          cmake --build build -j 4 --target regtest_helper regtest_builder_helper
+          sudo apt-get update
+          sudo apt-get install -y libevent-dev libsqlite3-dev
+          cmake -S . -B build -DWITH_TOOLS=OFF -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+          cmake --build build -j 4 --target regtest_helper regtest_builder_helper bitcoin-wallet
 
       - name: Spend Taproot outputs
         run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_taproot.py build
 
       - name: Transactions of the builder
         run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_builder.py build
+
+      - name: Wallet
+        run: BITCOIND=$CORE/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.py build
 
   # A short run to find new mistakes early. It starts with the inputs in the
   # repository, see doc/fuzzing.md for how to run it longer.

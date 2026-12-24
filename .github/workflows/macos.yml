@@ -43,14 +43,14 @@ jobs:
         run: brew install libevent
 
       - name: Configure
-        run: cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON ${{ matrix.cmake_args }}
+        run: cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DCMAKE_COMPILE_WARNING_AS_ERROR=ON ${{ matrix.cmake_args }}
 
       - name: Build
         run: cmake --build build -j 4
 
       # CMake leaves out the CLI tests if it doesn't find Python
       - name: Check that all tests are enabled
-        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 5
+        run: ctest --test-dir build -N | grep 'Total Tests:' | grep -w 6
 
       - name: Tests
         run: ctest --test-dir build -V -j 2 --timeout 900

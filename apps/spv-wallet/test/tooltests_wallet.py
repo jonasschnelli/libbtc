@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 libbtc developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Tests bitcoin-wallet, in the current directory. It doesn't need the internet, the node is written in Python"""
+
+import os, re, socket, sqlite3, stat, struct, sys, tempfile, threading, time
+from subprocess import PIPE, run
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path[:0] = [ROOT, os.path.join(ROOT, "net", "test")]
+from tooltests import tool_command
+from tooltests_net import double_sha256, regtest_chain, run_spv_peer
+
+COIN = 100000000
+WITNESS_BLOCK = 0x40000002
+
+
+def fail(message, output=""):
+    print("ERROR: bitcoin-wallet: %s\n%s" % (message, output))
+    sys.exit(1)
+
+
+def wallet(directory, args, code=0, network=True):
+    """returns the output and the messages"""
+    result = run(tool_command("bitcoin-wallet") + (["--regtest"] if network else []) + args, cwd=directory, stdout=PIPE, stderr=PIPE, timeout=120)
+    output, messages = result.stdout.decode(), result.stderr.decode()
+    if result.returncode != code:
+        fail("%s returned %d instead of %d" % (args, result.returncode, code), output + messages)
+    if code and output:
+        fail("%s: an error belongs to stderr" % args, output)
+    return output, messages
+
+
+def check(expected, received, what):
+    if expected != received:
+        fail(what, "expected: %s\nreceived: %s" % (expected, received))
+
+
+def sync(directory, blocks, code=0):
+    """sync with a node that has these blocks, returns the messages"""
+    errors = []
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(60)
+        threading.Thread(target=run_spv_peer, args=(listener, blocks, errors, WITNESS_BLOCK), daemon=True).start()
+        messages = wallet(directory, ["--ips", "127.0.0.1:%d" % listener.getsockname()[1], "sync"], code)[1]
+    if errors:
+        fail("wrong requests: %s" % errors, messages)
+    return messages
+
+
+def scanned(messages):
+    """the numbers of the first message about the blocks, or None"""
+    match = re.search(r"^Get (\d+) blocks", messages, re.M)
+    return int(match.group(1)) if match else None
+
+
+def script_of(address):
+    """the script of a P2WPKH address, without a check of its checksum"""
+    if not re.fullmatch("bcrt1q[a-z0-9]{38}", address):
+        fail("not a P2WPKH address", address)
+    number = 0
+    for char in address[6:-6]:
+        number = number * 32 + "qpzry9x8gf2tvdw0s3jn54khce6mua7l".index(char)
+    return b"\x00\x14" + number.to_bytes(20, "big")
+
+
+def transaction(inputs, outputs):
+    """inputs: (txid, n), outputs: (amount, script)"""
+    data = struct.pack("<iB", 2, len(inputs))
+    for txid, n in inputs:
+        data += txid + struct.pack("<IBI", n, 0, 0xffffffff)
+    data += bytes([len(outputs)])
+    for amount, script in outputs:
+        data += struct.pack("<qB", amount, len(script)) + script
+    return data + struct.pack("<I", 0)
+
+
+def add_block(blocks, txs, coinbase_script=b"\x51"):
+    """add a block with a coinbase transaction and up to one other one"""
+    height = len(blocks)
+    coinbase = struct.pack("<iB32sIB4sIBqB", 1, 1, b"", 0xffffffff, 4, struct.pack("<I", height), 0xffffffff, 1, 50 * COIN, len(coinbase_script)) + coinbase_script + struct.pack("<I", 0)
+    txs = [coinbase] + txs
+    root = double_sha256(b"".join(double_sha256(tx) for tx in txs)) if len(txs) == 2 else double_sha256(coinbase)
+    timestamp = int(time.time()) - 300 + height
+    for nonce in range(1000):
+        header = struct.pack("<i32s32sIII", 4, blocks[-1][0], root, timestamp, 0x207fffff, nonce)
+        if double_sha256(header)[31] < 0x7f:
+            break
+    blocks.append((double_sha256(header), header, txs))
+
+
+def test_arguments(directory):
+    for args in [], ["unknown"], ["getbalance", "1"], ["--unknown", "getbalance"], ["--wallet"]:
+        messages = wallet(directory, args, code=1)[1]
+        if "Usage: bitcoin-wallet" not in messages:
+            fail("no help for %s" % args, messages)
+    if "Usage: bitcoin-wallet" not in wallet(directory, ["--help"])[0] or "libbtc 0." not in wallet(directory, ["-v"])[0]:
+        fail("no help or version")
+    for command in "sync", "getbalance", "getnewaddress", "listaddresses", "listunspent", "listtransactions":
+        messages = wallet(directory, [command], code=1)[1]
+        if "Error: wallet-regtest.db: the file can't be read or written\nUse the command create" not in messages:
+            fail("%s without a file" % command, messages)
+    check([], os.listdir(directory), "no command except create makes a file")
+
+
+def test_files(directory):
+    wallet(directory, ["create"])
+    check(["wallet-regtest.db"], os.listdir(directory), "wrong files")
+    if os.name == "posix":
+        check(0o600, stat.S_IMODE(os.stat(os.path.join(directory, "wallet-regtest.db")).st_mode), "wrong permissions")
+    if "already exists" not in wallet(directory, ["create"], code=1)[1]:
+        fail("a wallet was overwritten")
+    for args, start in (["--wallet", "main.db"], "bc1q"), (["--testnet", "-w", "test.db"], "tb1q"):
+        wallet(directory, args + ["create"], network=False)
+        address = wallet(directory, args + ["getnewaddress"], network=False)[0]
+        if not address.startswith(start):
+            fail("wrong network", address)
+        messages = wallet(directory, ["--wallet", args[-1], "getnewaddress"], code=1)[1]
+        if "network" not in messages:
+            fail("the wallet of another network was accepted", messages)
+    # nothing listens on this port
+    if "Error: no connection is left" not in wallet(directory, ["--ips", "127.0.0.1:1", "sync"], code=1)[1]:
+        fail("no error without a node")
+    with open(os.path.join(directory, "other.db"), "wb") as f:
+        f.write(b"something else")
+    if "this isn't a headers file" not in wallet(directory, ["--headers", "other.db", "sync"], code=1)[1]:
+        fail("no error with a wrong headers file")
+
+
+def test_sync(directory):
+    output, messages = wallet(directory, ["create"])
+    check("", output, "create has a result")
+    if "isn't encrypted" not in messages:
+        fail("no warning about the key", messages)
+    check(("0.00000000 BTC\n", "No block is known yet, use the command sync\n"), wallet(directory, ["getbalance"]), "wrong balance of a new wallet")
+    first, second = [wallet(directory, ["getnewaddress"])[0].strip() for _ in range(2)]
+    if first == second:
+        fail("the same address twice", first)
+
+    # the old blocks aren't downloaded
+    old = regtest_chain(150, 0)
+    messages = sync(directory, old)
+    check(None, scanned(messages), "old blocks")
+    blocks = list(old)
+    payment = transaction([(b"\x11" * 32, 0)], [(7, b"\x51"), (123456789, script_of(first)), (1, script_of(second))])
+    payment_id = double_sha256(payment)
+    add_block(blocks, [payment])
+    add_block(blocks, [], script_of(second))
+    messages = sync(directory, blocks)
+    check(2, scanned(messages), "the number of blocks")
+    if "\nUp to block 152 (" not in messages:
+        fail("wrong last block", messages)
+
+    # the output can be read by a script, the rest goes to stderr
+    output, messages = wallet(directory, ["getbalance"])
+    check("51.23456790 BTC\n50.00000000 BTC of it are new coins from mining, which can't be spent yet\n", output, "wrong balance")
+    if not re.fullmatch(r"Up to block 152 \(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC\)\n", messages):
+        fail("wrong last block", messages)
+    check("%s  1.23456789 BTC\n%s  50.00000001 BTC\n" % (first, second), wallet(directory, ["listaddresses"])[0], "wrong addresses")
+    mined_id = double_sha256(blocks[152][2][0])[::-1].hex()
+    check(["2  1.23456789 BTC  %s  %s:1" % (first, payment_id[::-1].hex()), "2  0.00000001 BTC  %s  %s:2" % (second, payment_id[::-1].hex()),
+           "1  50.00000000 BTC  %s  %s:0  (new coins, can't be spent yet)" % (second, mined_id)],
+          wallet(directory, ["listunspent"])[0].splitlines(), "wrong outputs")
+
+    # a spent output disappears from the balance, but not from the history. Only new blocks are downloaded
+    spend = transaction([(payment_id, 1)], [(23456789, script_of(second)), (99990000, b"\x51")])
+    add_block(blocks, [spend])
+    check(1, scanned(sync(directory, blocks)), "the number of new blocks")
+    check(None, scanned(sync(directory, blocks)), "downloaded again")
+    check("50.23456790 BTC", wallet(directory, ["getbalance"])[0].splitlines()[0], "wrong balance after spending")
+    lines = [line.split("  ") for line in wallet(directory, ["listtransactions"])[0].splitlines()]
+    check([["3", "+1.23456790 BTC", payment_id[::-1].hex()], ["2", "+50.00000000 BTC", mined_id, "(new coins)"],
+           ["1", "-1.00000000 BTC", double_sha256(spend)[::-1].hex()]], [line[1:] for line in lines], "wrong transactions")
+
+    # a longer chain without the last two blocks. The payment is unspent again
+    other = blocks[:152]
+    for _ in range(4):
+        add_block(other, [])
+    messages = sync(directory, other)
+    if "Reorganization: 2 blocks" not in messages:
+        fail("no reorganization", messages)
+    check(4, scanned(messages), "blocks after the reorganization")
+    check("1.23456790 BTC\n", wallet(directory, ["getbalance"])[0], "wrong balance after the reorganization")
+
+    # a transaction that isn't part of its block. The blocks before it stay
+    wrong = list(other)
+    for i in range(3):
+        add_block(wrong, [transaction([(b"\x22" * 32, i)], [(5, script_of(first))])])
+    block_hash, header, txs = wrong[157]
+    wrong[157] = (block_hash, header, [txs[0], transaction([(b"\x22" * 32, 1)], [(6, script_of(first))])])
+    messages = sync(directory, wrong, code=1)
+    if "Error: no connection is left, and not all blocks are here" not in messages:
+        fail("the wrong transaction was accepted", messages)
+    check("1.23456795 BTC\n", wallet(directory, ["getbalance"])[0], "wrong balance after an error")
+    wrong[157] = (block_hash, header, txs)
+    check(2, scanned(sync(directory, wrong)), "it doesn't continue after the error")
+    check("1.23456805 BTC\n", wallet(directory, ["getbalance"])[0], "wrong balance at the end")
+
+    # a node that doesn't know the last blocks yet changes nothing
+    headers_file = os.path.join(directory, "headers-regtest.db")
+    os.remove(headers_file)
+    messages = sync(directory, wrong[:-2])
+    if scanned(messages) or "Reorganization" in messages or "\nUp to block 158 (" not in messages:
+        fail("wrong result with a shorter chain", messages)
+
+    # the headers can be downloaded again
+    os.remove(headers_file)
+    check(None, scanned(sync(directory, wrong)), "blocks again with new headers")
+    third = wallet(directory, ["getnewaddress"])[0].strip()
+    if third in (first, second):
+        fail("an address was used again", third)
+
+    # another program uses the wallet
+    db = sqlite3.connect(os.path.join(directory, "wallet-regtest.db"), isolation_level=None)
+    db.execute("BEGIN EXCLUSIVE")
+    if "used by another program" not in wallet(directory, ["getbalance"], code=1)[1]:
+        fail("no error for a locked file")
+    db.close()
+
+
+def main():
+    for test in test_arguments, test_files, test_sync:
+        with tempfile.TemporaryDirectory() as directory:
+            test(directory)
+
+
+if __name__ == "__main__":
+    main()

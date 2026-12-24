@@ -1,0 +1,310 @@
+/**********************************************************************
+ * Copyright (c) 2026 libbtc developers                               *
+ * Distributed under the MIT software license, see the accompanying   *
+ * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
+ **********************************************************************/
+
+/* The command line of the wallet. Results go to stdout, everything else to stderr, so that a script can read it */
+
+#include <getopt.h>
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <btc/btc.h>
+#include <btc/chainparams.h>
+#include <btc/ecc.h>
+#include <btc/error.h>
+#include <btc/memory.h>
+#include <btc/tx.h>
+#include <btc/wallet.h>
+
+#include "sync.h"
+
+#define COIN 100000000
+
+static const struct option long_options[] = {
+    {"testnet", no_argument, NULL, 't'},
+    {"regtest", no_argument, NULL, 'r'},
+    {"wallet", required_argument, NULL, 'w'},
+    {"headers", required_argument, NULL, 'f'},
+    {"ips", required_argument, NULL, 'i'},
+    {"debug", no_argument, NULL, 'd'},
+    {"version", no_argument, NULL, 'v'},
+    {"help", no_argument, NULL, 'h'},
+    {NULL, 0, NULL, 0}};
+
+static void print_version(void)
+{
+    printf("Version: libbtc %s\n", btc_version());
+}
+
+static void print_usage(FILE* out)
+{
+    fprintf(out, "Usage: bitcoin-wallet [options] <command>\n");
+    fprintf(out, "\nA wallet for receiving bitcoins. EXPERIMENTAL, NOT FOR REAL FUNDS: it can't spend them yet, but\n");
+    fprintf(out, "everybody who can read the wallet file can.\n");
+    fprintf(out, "\nCommands:\n");
+    fprintf(out, "  create                 make a new wallet with a random key\n");
+    fprintf(out, "  sync                   get the headers of the block chain, and all blocks since the last sync\n");
+    fprintf(out, "  getbalance             print the total balance\n");
+    fprintf(out, "  getnewaddress          print an address (P2WPKH) that was never used\n");
+    fprintf(out, "  listaddresses          print all addresses, with the amount that each one has received\n");
+    fprintf(out, "  listunspent            print the outputs that aren't spent: confirmations, amount, address, output\n");
+    fprintf(out, "  listtransactions       print all transactions: time, confirmations, change of the balance, id\n");
+    fprintf(out, "\nOptions:\n");
+    fprintf(out, "  -t, --testnet          use testnet3\n");
+    fprintf(out, "  -r, --regtest          use a local test network\n");
+    fprintf(out, "  -w, --wallet <file>    default: wallet.db, wallet-testnet.db or wallet-regtest.db\n");
+    fprintf(out, "  -f, --headers <file>   default: headers.db, headers-testnet.db or headers-regtest.db\n");
+    fprintf(out, "  -i, --ips <ip:port,..> connect to these nodes (default: random ones)\n");
+    fprintf(out, "  -d, --debug            print what the network client does\n");
+    fprintf(out, "  -v, --version          print the version\n");
+    fprintf(out, "  -h, --help             print this text\n");
+}
+
+/* =================================== */
+/* OUTPUT */
+/* =================================== */
+
+/* an amount in BTC, all digits. sign: also print a plus */
+static void print_amount(int64_t amount, bool sign)
+{
+    const uint64_t absolute = amount < 0 ? 0 - (uint64_t)amount : (uint64_t)amount;
+    printf("%s%" PRIu64 ".%08" PRIu64 " BTC", amount < 0 ? "-" : (sign ? "+" : ""), absolute / COIN, absolute % COIN);
+}
+
+static void print_txid(const uint256 txid)
+{
+    char hex[BTC_HASH_LENGTH * 2 + 1];
+    btc_txid_to_hex(txid, hex, sizeof(hex));
+    printf("%s", hex);
+}
+
+/* the wallet doesn't know what has happened after its last block */
+static void print_last_block(btc_wallet* wallet)
+{
+    btc_wallet_block last;
+    char date[32];
+    if (btc_wallet_get_last_block(wallet, &last)) {
+        fprintf(stderr, "No block is known yet, use the command sync\n");
+        return;
+    }
+    format_time(last.timestamp, date, sizeof(date));
+    fprintf(stderr, "Up to block %" PRIu32 " (%s UTC)\n", last.height, date);
+}
+
+static uint32_t get_confirmations(btc_wallet* wallet, uint32_t height)
+{
+    btc_wallet_block last;
+    return btc_wallet_get_last_block(wallet, &last) || last.height < height ? 0 : last.height - height + 1;
+}
+
+/* =================================== */
+/* COMMANDS */
+/* =================================== */
+
+static btc_error get_balance(btc_wallet* wallet)
+{
+    btc_wallet_balance balance;
+    const btc_error error = btc_wallet_get_balance(wallet, &balance);
+    if (error)
+        return error;
+    print_last_block(wallet);
+    print_amount(balance.available + balance.immature, false);
+    printf("\n");
+    if (balance.immature > 0) {
+        print_amount(balance.immature, false);
+        printf(" of it are new coins from mining, which can't be spent yet\n");
+    }
+    return BTC_OK;
+}
+
+static btc_error get_new_address(btc_wallet* wallet)
+{
+    char address[BTC_ADDRESS_MAX_SIZE];
+    const btc_error error = btc_wallet_get_new_address(wallet, address, sizeof(address));
+    if (!error)
+        printf("%s\n", address);
+    return error;
+}
+
+static btc_error list_addresses(btc_wallet* wallet)
+{
+    btc_wallet_address* addresses;
+    size_t count;
+    const btc_error error = btc_wallet_get_addresses(wallet, &addresses, &count);
+    if (error)
+        return error;
+    print_last_block(wallet);
+    for (size_t i = 0; i < count; i++) {
+        printf("%s  ", addresses[i].address);
+        print_amount(addresses[i].received, false);
+        printf("\n");
+    }
+    btc_free(addresses);
+    return BTC_OK;
+}
+
+static btc_error list_unspent(btc_wallet* wallet)
+{
+    btc_wallet_output* outputs;
+    size_t count;
+    const btc_error error = btc_wallet_get_outputs(wallet, false, &outputs, &count);
+    if (error)
+        return error;
+    print_last_block(wallet);
+    for (size_t i = 0; i < count; i++) {
+        printf("%" PRIu32 "  ", get_confirmations(wallet, outputs[i].height));
+        print_amount(outputs[i].value, false);
+        printf("  %s  ", outputs[i].address);
+        print_txid(outputs[i].txid);
+        printf(":%" PRIu32 "%s\n", outputs[i].n, outputs[i].immature ? "  (new coins, can't be spent yet)" : "");
+    }
+    btc_free(outputs);
+    return BTC_OK;
+}
+
+static btc_error list_transactions(btc_wallet* wallet)
+{
+    btc_wallet_tx* txs;
+    size_t count;
+    const btc_error error = btc_wallet_get_transactions(wallet, &txs, &count);
+    if (error)
+        return error;
+    print_last_block(wallet);
+    for (size_t i = 0; i < count; i++) {
+        char date[32];
+        format_time(txs[i].timestamp, date, sizeof(date));
+        printf("%s UTC  %" PRIu32 "  ", date, get_confirmations(wallet, txs[i].height));
+        print_amount(txs[i].received - txs[i].spent, true);
+        printf("  ");
+        print_txid(txs[i].txid);
+        printf("%s\n", txs[i].coinbase ? "  (new coins)" : "");
+    }
+    btc_free(txs);
+    return BTC_OK;
+}
+
+static const struct {
+    const char* name;
+    btc_error (*run)(btc_wallet* wallet);
+} commands[] = {
+    {"create", NULL}, /* the first two are special */
+    {"sync", NULL},
+    {"getbalance", get_balance},
+    {"getnewaddress", get_new_address},
+    {"listaddresses", list_addresses},
+    {"listunspent", list_unspent},
+    {"listtransactions", list_transactions},
+};
+static const int COMMAND_CREATE = 0;
+static const int COMMAND_SYNC = 1;
+
+/* returns -1 if it doesn't exist */
+static int find_command(const char* name)
+{
+    for (size_t i = 0; i < sizeof(commands) / sizeof(commands[0]); i++) {
+        if (strcmp(commands[i].name, name) == 0)
+            return (int)i;
+    }
+    return -1;
+}
+
+/* returns false after an error, which is already printed */
+static bool run_command(int command, const char* wallet_file, const sync_options* options)
+{
+    btc_wallet* wallet;
+    btc_error error = command == COMMAND_CREATE ? btc_wallet_create(wallet_file, options->chain, &wallet) :
+                                                  btc_wallet_open(wallet_file, options->chain, &wallet);
+    if (error) {
+        fprintf(stderr, "Error: %s: %s\n", wallet_file, btc_error_to_str(error));
+        if (command != COMMAND_CREATE && error == BTC_ERR_FILE)
+            fprintf(stderr, "Use the command create to make a new wallet\n");
+        return false;
+    }
+
+    bool ok = true;
+    if (command == COMMAND_CREATE) {
+        fprintf(stderr, "Created %s. The key in it isn't encrypted, so don't let anybody read this file.\n", wallet_file);
+    } else if (command == COMMAND_SYNC) {
+        ok = sync_wallet(wallet, options);
+        if (ok)
+            print_last_block(wallet);
+    } else {
+        error = commands[command].run(wallet);
+    }
+    const btc_error close_error = btc_wallet_close(wallet);
+    if (!error)
+        error = close_error;
+    if (error)
+        fprintf(stderr, "Error: %s: %s\n", wallet_file, btc_error_to_str(error));
+    return ok && !error;
+}
+
+int main(int argc, char* argv[])
+{
+    int opt;
+    const char* wallet_file = NULL;
+    sync_options options = {&btc_chainparams_main, NULL, NULL, false};
+
+    while ((opt = getopt_long_only(argc, argv, "trw:f:i:dvh", long_options, NULL)) != -1) {
+        switch (opt) {
+        case 't':
+            options.chain = &btc_chainparams_test;
+            break;
+        case 'r':
+            options.chain = &btc_chainparams_regtest;
+            break;
+        case 'w':
+            wallet_file = optarg;
+            break;
+        case 'f':
+            options.headers_file = optarg;
+            break;
+        case 'i':
+            options.ips = optarg;
+            break;
+        case 'd':
+            options.debug = true;
+            break;
+        case 'v':
+            print_version();
+            return EXIT_SUCCESS;
+        case 'h':
+            print_usage(stdout);
+            return EXIT_SUCCESS;
+        default:
+            print_usage(stderr);
+            return EXIT_FAILURE;
+        }
+    }
+    const int command = argc - optind == 1 ? find_command(argv[optind]) : -1;
+    if (command < 0) {
+        print_usage(stderr);
+        return EXIT_FAILURE;
+    }
+
+    /* each network has its own files */
+    const bool is_testnet = options.chain == &btc_chainparams_test;
+    const bool is_regtest = options.chain == &btc_chainparams_regtest;
+    if (!wallet_file)
+        wallet_file = is_testnet ? "wallet-testnet.db" : (is_regtest ? "wallet-regtest.db" : "wallet.db");
+    if (!options.headers_file)
+        options.headers_file = is_testnet ? "headers-testnet.db" : (is_regtest ? "headers-regtest.db" : "headers.db");
+
+    if (!btc_ecc_start()) {
+        fprintf(stderr, "Error: the system has no random numbers\n");
+        return EXIT_FAILURE;
+    }
+    bool ok = run_command(command, wallet_file, &options);
+    /* an address that nobody can see is an error too */
+    if (fflush(stdout) != 0 || ferror(stdout)) {
+        fprintf(stderr, "Error: could not write the output\n");
+        ok = false;
+    }
+    btc_ecc_stop();
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}

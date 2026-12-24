@@ -13,6 +13,7 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 | `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
 | `libbtc_net`, P2P and SPV client | **Experimental.** It checks the proof of work and the transactions of every block. [What is missing](SECURITY_REVIEW.md#08-the-network-client) | [libevent](https://github.com/libevent/libevent) |
 | `libbtc_wallet` | **Experimental, not for real funds.** It can only receive, and stores the master key unencrypted. See [doc/wallet.md](doc/wallet.md) | [SQLite](https://sqlite.org) |
+| `bitcoin-wallet`, an app | **Experimental, not for real funds.** Receives bitcoins, and finds them in the blocks of the P2P network. See [doc/wallet.md](doc/wallet.md) | libevent, SQLite |
 | `bitcointool` and other tools | Examples | |
 
 The experimental parts are off by default, and each of them has its own directory, `net/` and `wallet/`. Everything else is the core. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
@@ -145,11 +146,11 @@ The library (`libbtc.a`), the tool and the unit test binary (`tests`) are placed
 Everything, including the experimental P2P client and wallet:
 
 ```
-cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON
+cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
 cmake --build build -j
 ```
 
-This adds `libbtc_net.a`, `libbtc_wallet.a`, `bitcoin-send-tx` and `bitcoin-spv`. [doc/architecture.md](doc/architecture.md) explains the parts and how to link them.
+This adds `libbtc_net.a`, `libbtc_wallet.a`, `bitcoin-send-tx`, `bitcoin-spv` and `bitcoin-wallet`. [doc/architecture.md](doc/architecture.md) explains the parts and how to link them.
 
 Only the library:
 
@@ -166,6 +167,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 |---------------------|------------------|---------------------------------------------------------------------|
 | `WITH_NET`          | `OFF`            | Build `libbtc_net`, the P2P and SPV client (experimental, requires libevent) |
 | `WITH_WALLET`       | `OFF`            | Build `libbtc_wallet` (experimental, not for real funds, requires SQLite) |
+| `WITH_APPS`         | `OFF`            | Build `bitcoin-wallet` (experimental, not for real funds, needs `WITH_NET` and `WITH_WALLET`) |
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |
 | `BUILD_SHARED_LIBS` | `OFF`            | Build shared libraries instead of static ones                       |
@@ -194,7 +196,7 @@ cd build
 ctest --output-on-failure
 ```
 
-`ctest` runs the unit tests (`./tests`, and `./tests_net` and `./tests_wallet` if these parts are built) and, if Python 3 is available, the CLI tests (`tooltests.py`, and `net/test/tooltests_net.py` for the tools of `btc_net`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
+`ctest` runs the unit tests (`./tests`, and `./tests_net` and `./tests_wallet` if these parts are built) and, if Python 3 is available, the CLI tests (`tooltests.py`, `net/test/tooltests_net.py` for the tools of `btc_net`, and `tooltests_wallet.py` for `bitcoin-wallet`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
 
 #### Test vectors for Taproot
 
@@ -234,11 +236,14 @@ libbtc doesn't execute scripts, so its own tests can't prove that a transaction 
 ```
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_builder.py build
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.py build
 ```
 
 `regtest_builder.py` does the same with 83 transactions of the transaction builder, 60 of them random. The node also has to calculate the same fee, a size that isn't larger than the one of the builder, and the same dust limits.
 
-Both take a few seconds and aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
+`regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core.
+
+The first two take a few seconds, the last one about a minute. They aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
 
 #### Walkthrough with Bitcoin Core
 

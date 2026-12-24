@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 libbtc developers
+# Distributed under the MIT software license, see the accompanying
+# file COPYING or http://www.opensource.org/licenses/mit-license.php.
+"""Compares bitcoin-wallet with a wallet of Bitcoin Core that has the same master key.
+
+Usage: BITCOIND=<path of bitcoind> regtest_wallet.py [build directory]
+
+Core mines blocks, pays to the addresses of bitcoin-wallet, spends these coins again and
+throws blocks away. After each step, bitcoin-wallet needs the same unspent outputs as the
+UTXO set of the node, and the same transactions as Core's wallet.
+
+The node runs in a temporary directory, without connections to other nodes. An existing
+node on the same computer isn't touched.
+"""
+
+import os, random, shutil, sqlite3, subprocess, sys, tempfile
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "test"))
+from regtest_node import Node, RPCError, find_bitcoind, free_port
+
+ROUNDS = 12
+
+
+def satoshis(text):
+    return round(float(text) * 100000000)
+
+
+class Tests:
+    def __init__(self, node, program, directory, port):
+        self.node, self.program, self.directory, self.port = node, program, directory, port
+        self.failed = self.payments = self.spends = self.reorgs = 0
+
+    def wallet(self, command):
+        result = subprocess.run([self.program, "--regtest", "--ips", "127.0.0.1:%d" % self.port, command], cwd=self.directory,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, timeout=120)
+        if result.returncode != 0:
+            sys.exit("ERROR: %s: %s%s" % (command, result.stdout, result.stderr))
+        return result.stdout
+
+    def check(self, name, expected, received):
+        if expected != received:
+            self.failed += 1
+            if isinstance(expected, list): # only what is different
+                expected, received = [x for x in expected if x not in received], [x for x in received if x not in expected]
+            print("FAILED  %s\n  Core:           %s\n  bitcoin-wallet: %s" % (name, expected, received))
+
+    def compare(self, step):
+        # Core tells other nodes its new height a moment after it has mined a block
+        self.node.rpc("syncwithvalidationinterfacequeue")
+        self.wallet("sync")
+        # Only the chain counts. Core's wallet also knows its own transactions that aren't in a block any more
+        utxos = self.node.rpc("scantxoutset", "start", [{"desc": self.descriptor, "range": 1000}])
+        immature = [o for o in utxos["unspents"] if o["coinbase"] and utxos["height"] - o["height"] < 100]
+        outputs = [(o["txid"], o["vout"], satoshis(o["amount"]), utxos["height"] - o["height"] + 1, o in immature) for o in utxos["unspents"]]
+        lines = [line.split("  ") for line in self.wallet("listunspent").splitlines()]
+        ours = [(line[3][:64], int(line[3][65:]), satoshis(line[1].split()[0]), int(line[0]), len(line) == 5) for line in lines]
+        self.check(step + ", outputs", sorted(outputs), sorted(ours))
+        balance = ["%.8f BTC" % utxos["total_amount"]]
+        if immature:
+            balance.append("%.8f BTC of it are new coins from mining, which can't be spent yet" % sum(o["amount"] for o in immature))
+        self.check(step + ", balance", balance, self.wallet("getbalance").splitlines())
+        # one entry for each output in Core
+        txids = {tx["txid"] for tx in self.node.rpc("listtransactions", "*", 100000, wallet="same") if tx["confirmations"] > 0}
+        self.check(step + ", transactions", sorted(txids), sorted(line.split("  ")[3] for line in self.wallet("listtransactions").splitlines()))
+
+    def run(self):
+        random.seed(1)
+        rpc = self.node.rpc
+        rpc("createwallet", "core")
+        core_address = rpc("getnewaddress", wallet="core")
+        rpc("generatetoaddress", 101, core_address)
+
+        # the same key in both. There is no command that prints it, because nobody should need that
+        self.wallet("create")
+        db = sqlite3.connect(os.path.join(self.directory, "wallet-regtest.db"))
+        master = db.execute("SELECT master FROM secrets").fetchone()[0]
+        db.close()
+        rpc("createwallet", "same", False, True)
+        descriptor = "wpkh(%s/84h/1h/0h/0/*)" % master
+        self.descriptor = descriptor = descriptor + "#" + rpc("getdescriptorinfo", descriptor)["checksum"]
+        imported = rpc("importdescriptors", [{"desc": descriptor, "timestamp": "now", "active": True, "range": 1000}], wallet="same")
+        self.check("import", True, imported[0]["success"])
+
+        addresses = [self.wallet("getnewaddress").strip() for _ in range(5)]
+        self.check("addresses", rpc("deriveaddresses", descriptor, [0, 4]), addresses)
+        self.compare("start")
+
+        # new coins, which can be spent after 100 blocks
+        rpc("generatetoaddress", 1, addresses[0])
+        self.compare("mined")
+        rpc("generatetoaddress", 99, core_address)
+        self.compare("99 blocks later")
+        rpc("generatetoaddress", 1, core_address)
+        self.compare("100 blocks later")
+
+        # the addresses that this file hasn't given out yet, up to the end of the window
+        rpc("sendtoaddress", rpc("deriveaddresses", descriptor, [104, 104])[0], 0.5, wallet="core")
+        rpc("generatetoaddress", 1, core_address)
+        self.compare("end of the window")
+        addresses.append(self.wallet("getnewaddress").strip())
+        self.check("address after the window", rpc("deriveaddresses", descriptor, [105, 105]), addresses[-1:])
+
+        for i in range(ROUNDS):
+            for _ in range(random.randrange(1, 5)):
+                rpc("sendtoaddress", random.choice(addresses), random.randrange(10000, 100000000) / 100000000, wallet="core")
+                self.payments += 1
+            for _ in range(random.randrange(0, 3)):
+                # with change that goes back to the wallet, which can be spent before it is in a block
+                rpc("send", [{core_address: random.randrange(10000, 1000000) / 100000000}], None, "unset", 2,
+                    {"change_address": random.choice(addresses), "include_unsafe": True}, wallet="same")
+                self.spends += 1
+            rpc("generatetoaddress", random.randrange(1, 4), random.choice([core_address, addresses[0]]))
+            self.compare("round %d" % i)
+            if i % 3 == 2:
+                # throw away some blocks, and mine others. Some transactions get into them, others don't
+                depth = random.randrange(1, 5)
+                height = rpc("getblockcount")
+                rpc("invalidateblock", rpc("getblockhash", height - depth + 1))
+                # to a new address, otherwise it could be the same block again
+                rpc("generateblock", rpc("getnewaddress", wallet="core"), [])
+                rpc("generatetoaddress", depth, core_address)
+                self.compare("round %d, %d other blocks" % (i, depth))
+                self.reorgs += 1
+                # send the ones that aren't in a block any more again
+                for entry in rpc("listtransactions", "*", 100000, wallet="same"):
+                    if entry["confirmations"] == 0 and entry["txid"] not in rpc("getrawmempool"):
+                        try:
+                            rpc("sendrawtransaction", rpc("gettransaction", entry["txid"], wallet="same")["hex"])
+                        except RPCError:
+                            pass  # it needs one of the others, or coins that don't exist any more
+        print("%d payments, %d spends and %d reorganizations, %d failed checks" % (self.payments, self.spends, self.reorgs, self.failed))
+        return self.failed
+
+
+def main():
+    bitcoind = find_bitcoind()
+    program = os.path.abspath(os.path.join(sys.argv[1] if len(sys.argv) > 1 else ".", "bitcoin-wallet"))
+    if not os.path.isfile(program):
+        sys.exit("ERROR: %s not found, use the build directory as the argument" % program)
+    directory = tempfile.mkdtemp(prefix="libbtc-regtest-")
+    os.mkdir(os.path.join(directory, "node"))
+    os.mkdir(os.path.join(directory, "wallet"))
+    port = free_port()
+    node = Node(bitcoind, os.path.join(directory, "node"),
+                ["-listen=1", "-bind=127.0.0.1:%d" % port, "-listenonion=0", "-discover=0", "-fallbackfee=0.0001"])
+    try:
+        node.wait_until_ready()
+        print("node:", node.rpc("getnetworkinfo")["subversion"])
+        failed = Tests(node, program, os.path.join(directory, "wallet"), port).run()
+    finally:
+        node.stop()
+        shutil.rmtree(directory)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

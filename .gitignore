@@ -27,6 +27,7 @@ tests_wallet
 bitcointool
 bitcoin-send-tx
 bitcoin-spv
+bitcoin-wallet
 livetest
 livetest-data/
 bench_btc

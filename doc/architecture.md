@@ -1,13 +1,14 @@
 # Architecture
 
-libbtc is three libraries and a few example tools. This document explains where the borders are, why they are there, and how to use the parts.
+libbtc is three libraries, a few example tools and an app. This document explains where the borders are, why they are there, and how to use the parts.
 
 ## The parts
 
 ```
-   bitcointool            bitcoin-send-tx, bitcoin-spv
-        |                             |
-        |                             v
+   bitcointool   bitcoin-wallet   bitcoin-send-tx, bitcoin-spv
+        |          |       |          |
+        |          |       +-------+  |
+        |          v               v  v
         |      btc_wallet          btc_net  ------> libevent
         |          |  \----> SQLite   |
         |          |                  |
@@ -32,7 +33,7 @@ libbtc is three libraries and a few example tools. This document explains where 
 Three rules keep the parts independent:
 
 1. **The core knows nothing about the other two.** Nothing in `src/` includes a header of `btc_net` or `btc_wallet`, or has `#ifdef WITH_NET`. The core contains exactly the same code, whether the other two are built or not. It can even be built and tested if the directories `net/` and `wallet/` are deleted, and CI does that.
-2. **`btc_net` and `btc_wallet` don't know each other.** An application connects them: the block scanner of `btc_net` calls a callback for every block, and the wallet has a function that takes its header and its transactions.
+2. **`btc_net` and `btc_wallet` don't know each other.** An application connects them: the block scanner of `btc_net` calls a callback for every block, and the wallet has a function that takes its header and its transactions. [sync.c](../apps/spv-wallet/sync.c) does that.
 3. **The example tools use only the public API.** So they also show how to use it.
 
 ### Directories
@@ -43,7 +44,7 @@ The core is the product, so it is at the top. Each of the other parts has a dire
 include/btc/ src/ tools/ test/ fuzz/ bench/      the core and bitcointool
 net/     include/btc/ src/ tools/ test/ fuzz/    btc_net, bitcoin-send-tx and bitcoin-spv
 wallet/  include/btc/ src/ test/                 btc_wallet
-apps/                                            programs that connect the parts, none yet
+apps/                                            programs that connect the parts: bitcoin-wallet
 contrib/ doc/                                    for all parts
 ```
 
@@ -51,7 +52,7 @@ For an application, all headers are in `<btc/...>`, no matter which part they be
 
 **What may be added to the core:** code without input and output, without stored state, and without other libraries. What a program doesn't use isn't linked into it, so more functions don't make small programs larger. Sockets, files and databases don't belong there.
 
-**Where a program belongs:** in the directory of the highest part that it needs. `bitcointool` only needs the core. `bitcoin-spv` needs the core and `btc_net`, so it is in `net/tools/`. A program that connects `btc_net` and `btc_wallet` is an app.
+**Where a program belongs:** in the directory of the highest part that it needs. `bitcointool` only needs the core. `bitcoin-spv` needs the core and `btc_net`, so it is in `net/tools/`. A program that connects `btc_net` and `btc_wallet`, like `bitcoin-wallet`, is an app.
 
 ### Why the experimental parts are off by default
 
@@ -101,7 +102,7 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 | Linux, x86_64 and arm64 | The core and networking are tested in CI |
 | Linux, 32 bit and big endian (s390x) | The core is tested in CI |
 | macOS, arm64 | The core and networking are tested in CI once a day, not on every push |
-| Windows, MinGW-w64 | The core is tested in CI. Networking isn't supported. Nobody has tested Visual Studio |
+| Windows, MinGW-w64 | The core is tested in CI. Networking isn't supported, and neither is `bitcoin-wallet`. Nobody has tested Visual Studio |
 | FreeBSD | The core is tested in CI |
 | WebAssembly (WASI) | The core is tested in CI, see below |
 | NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |

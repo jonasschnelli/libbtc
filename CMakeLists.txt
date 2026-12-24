@@ -29,6 +29,7 @@ OPTION(WITH_TOOLS "build the command line tools" ON)
 # experimental, see doc/architecture.md
 OPTION(WITH_NET "build libbtc_net, the P2P and SPV client (experimental, needs libevent)" OFF)
 OPTION(WITH_WALLET "build libbtc_wallet (experimental, not for real funds)" OFF)
+OPTION(WITH_APPS "build bitcoin-wallet (experimental, needs WITH_NET and WITH_WALLET)" OFF)
 OPTION(WITH_BENCH "build bench_btc, which measures speed and memory" OFF)
 OPTION(WITH_FUZZ "build the fuzz targets, see doc/fuzzing.md" OFF)
 SET(LIB_FUZZING_ENGINE "" CACHE STRING "library or flag of a fuzzing engine, empty: libFuzzer of clang if available")
@@ -87,6 +88,7 @@ MESSAGE(STATUS "  WITH_SHA256_HW     = ${WITH_SHA256_HW}")
 MESSAGE(STATUS "  RANDOM_DEVICE      = ${RANDOM_DEVICE}")
 MESSAGE(STATUS "  WITH_NET           = ${WITH_NET}")
 MESSAGE(STATUS "  WITH_WALLET        = ${WITH_WALLET}")
+MESSAGE(STATUS "  WITH_APPS          = ${WITH_APPS}")
 MESSAGE(STATUS "  WITH_TOOLS         = ${WITH_TOOLS}")
 MESSAGE(STATUS "  WITH_BENCH         = ${WITH_BENCH}")
 MESSAGE(STATUS "  WITH_FUZZ          = ${WITH_FUZZ}")
@@ -432,7 +434,7 @@ IF(WITH_SHA256_HW)
     ENDIF()
 ENDIF()
 
-# ---- btc_net and btc_wallet (experimental) ----
+# ---- btc_net, btc_wallet and the apps (experimental) ----
 
 # a subdirectory only gets the compiler options and definitions that are set before
 IF(WITH_NET)
@@ -440,6 +442,12 @@ IF(WITH_NET)
 ENDIF()
 IF(WITH_WALLET)
     ADD_SUBDIRECTORY(wallet)
+ENDIF()
+IF(WITH_APPS)
+    IF(NOT WITH_NET OR NOT WITH_WALLET)
+        MESSAGE(FATAL_ERROR "WITH_APPS needs -DWITH_NET=ON -DWITH_WALLET=ON")
+    ENDIF()
+    ADD_SUBDIRECTORY(apps/spv-wallet)
 ENDIF()
 
 # ---- tools ----
