@@ -34,7 +34,8 @@ static const struct option long_options[] = {
     {"headers", required_argument, NULL, 'f'},
     {"ips", required_argument, NULL, 'i'},
     {"debug", no_argument, NULL, 'd'},
-    {"details", no_argument, NULL, 'D'}, /* no short option */
+    {"details", no_argument, NULL, 'D'}, /* no short option, like the next one */
+    {"verify", no_argument, NULL, 'V'},
     {"version", no_argument, NULL, 'v'},
     {"help", no_argument, NULL, 'h'},
     {NULL, 0, NULL, 0}};
@@ -42,6 +43,7 @@ static const struct option long_options[] = {
 /* what a command does, sync_options has the rest */
 typedef struct command_options_ {
     bool details;
+    bool verify;
     const char* address; /* the argument of addressinfo */
 } command_options;
 
@@ -57,7 +59,7 @@ static void print_usage(FILE* out)
     fprintf(out, "Without a password, everybody who can read the wallet file can.\n");
     fprintf(out, "\nCommands:\n");
     fprintf(out, "  create                 make a new wallet with a random key, and with a password if you want\n");
-    fprintf(out, "  checkpassword          test if you still know the password. No other command needs it\n");
+    fprintf(out, "  checkpassword          test if you still know the password, and if the file was changed\n");
     fprintf(out, "  sync                   get the headers of the block chain, and all blocks since the last sync\n");
     fprintf(out, "  getbalance             print the total balance\n");
     fprintf(out, "  getnewaddress          print an address (P2WPKH) that was never used\n");
@@ -73,6 +75,8 @@ static void print_usage(FILE* out)
     fprintf(out, "  -i, --ips <ip:port,..> connect to these nodes (default: random ones)\n");
     fprintf(out, "  -d, --debug            print what the network client does\n");
     fprintf(out, "      --details          getnewaddress, listaddresses: also print the type and the path of the key\n");
+    fprintf(out, "      --verify           getnewaddress, listaddresses, addressinfo: ask for the password, and test if the addresses\n");
+    fprintf(out, "                         really belong to the key of the wallet. Otherwise somebody could have changed the file\n");
     fprintf(out, "  -v, --version          print the version\n");
     fprintf(out, "  -h, --help             print this text\n");
     fprintf(out, "\nIn a script, the password is the first line of stdin. An empty line means no password.\n");
@@ -159,6 +163,8 @@ static bool create_wallet(const char* wallet_file, const btc_chainparams* chain)
     return true;
 }
 
+/* Asks for the password. If it is correct and the wallet has the right public key, all addresses of this open wallet
+   belong to the master key */
 static bool check_password(btc_wallet* wallet, const char* wallet_file)
 {
     if (!btc_wallet_is_encrypted(wallet)) {
@@ -176,10 +182,7 @@ static bool check_password(btc_wallet* wallet, const char* wallet_file)
         fprintf(stderr, "Error: the addresses of %s don't belong to its key. Don't use them, the file was changed\n", wallet_file);
         return false;
     }
-    if (error)
-        return print_error(wallet_file, error);
-    printf("The password is correct\n");
-    return true;
+    return error ? print_error(wallet_file, error) : true;
 }
 
 static btc_error get_balance(btc_wallet* wallet, const command_options* options)
@@ -216,6 +219,8 @@ static btc_error get_new_address(btc_wallet* wallet, const command_options* opti
         error = btc_wallet_find_address(wallet, text, &address);
     if (error)
         return error;
+    if (options->verify)
+        fprintf(stderr, "The address is verified\n");
     printf("%s", address.address);
     print_details(&address, options);
     return BTC_OK;
@@ -228,6 +233,8 @@ static btc_error list_addresses(btc_wallet* wallet, const command_options* optio
     const btc_error error = btc_wallet_get_addresses(wallet, &addresses, &count);
     if (error)
         return error;
+    if (options->verify)
+        fprintf(stderr, "The addresses are verified\n");
     print_last_block(wallet);
     for (size_t i = 0; i < count; i++) {
         printf("%s  ", addresses[i].address);
@@ -238,7 +245,7 @@ static btc_error list_addresses(btc_wallet* wallet, const command_options* optio
     return BTC_OK;
 }
 
-static bool print_unknown_address(btc_wallet* wallet, const char* wallet_file, const char* address)
+static bool print_unknown_address(btc_wallet* wallet, const char* wallet_file, const command_options* options)
 {
     btc_wallet_address* addresses;
     size_t count;
@@ -247,7 +254,9 @@ static bool print_unknown_address(btc_wallet* wallet, const char* wallet_file, c
         return print_error(wallet_file, error);
     btc_free(addresses);
     /* an old backup doesn't know how many there are */
-    fprintf(stderr, "Error: %s isn't one of the first %zu addresses of %s\n", address, count + BTC_WALLET_LOOKUP_WINDOW, wallet_file);
+    fprintf(stderr, "Error: %s isn't one of the first %zu addresses of %s\n", options->address, count + BTC_WALLET_LOOKUP_WINDOW, wallet_file);
+    if (options->verify)
+        fprintf(stderr, "Don't use it. It only belongs to you if a newer copy of the file has given it out\n");
     return false;
 }
 
@@ -257,8 +266,11 @@ static bool print_address_info(btc_wallet* wallet, const char* wallet_file, cons
     const btc_error error = btc_wallet_find_address(wallet, options->address, &address);
     if (error == BTC_ERR_INVALID_ADDRESS || error == BTC_ERR_WRONG_NETWORK)
         return print_error(options->address, error);
+    /* also for an unknown address: if the file was changed, the user has to know that first */
+    if (options->verify && !check_password(wallet, wallet_file))
+        return false;
     if (error == BTC_ERR_NOT_FOUND)
-        return print_unknown_address(wallet, wallet_file, options->address);
+        return print_unknown_address(wallet, wallet_file, options);
     if (error)
         return print_error(wallet_file, error);
 
@@ -268,7 +280,7 @@ static bool print_address_info(btc_wallet* wallet, const char* wallet_file, cons
     printf("path:      %s\n", address.path);
     printf("received:  ");
     print_amount(address.received, false);
-    printf("\n");
+    printf("\nverified:  %s\n", options->verify ? "yes" : "no");
     if (!address.given_out)
         fprintf(stderr, "Warning: %s hasn't given out this address yet. It could be an old backup, then getnewaddress returns used addresses again\n", wallet_file);
     return true;
@@ -320,16 +332,17 @@ static const struct {
     const char* name;
     btc_error (*run)(btc_wallet* wallet, const command_options* options);
     bool has_details; /* accepts --details */
+    bool has_verify;
 } commands[] = {
-    {"create", NULL, false}, /* the first four are special */
-    {"sync", NULL, false},
-    {"checkpassword", NULL, false},
-    {"addressinfo", NULL, false},
-    {"getbalance", get_balance, false},
-    {"getnewaddress", get_new_address, true},
-    {"listaddresses", list_addresses, true},
-    {"listunspent", list_unspent, false},
-    {"listtransactions", list_transactions, false},
+    {"create", NULL, false, false}, /* the first four are special */
+    {"sync", NULL, false, false},
+    {"checkpassword", NULL, false, false},
+    {"addressinfo", NULL, false, true},
+    {"getbalance", get_balance, false, false},
+    {"getnewaddress", get_new_address, true, true},
+    {"listaddresses", list_addresses, true, true},
+    {"listunspent", list_unspent, false, false},
+    {"listtransactions", list_transactions, false, false},
 };
 static const int COMMAND_CREATE = 0;
 static const int COMMAND_SYNC = 1;
@@ -367,8 +380,12 @@ static bool run_command(int command, const char* wallet_file, const sync_options
             print_last_block(wallet);
     } else if (command == COMMAND_CHECK_PASSWORD) {
         ok = check_password(wallet, wallet_file);
+        if (ok)
+            printf("The password is correct\n");
     } else if (command == COMMAND_ADDRESS_INFO) {
         ok = print_address_info(wallet, wallet_file, options);
+    } else if (options->verify && !check_password(wallet, wallet_file)) {
+        ok = false; /* before the command, so that it doesn't use up a new address */
     } else {
         error = commands[command].run(wallet, options);
     }
@@ -383,7 +400,7 @@ int main(int argc, char* argv[])
     int opt;
     const char* wallet_file = NULL;
     sync_options options = {&btc_chainparams_main, NULL, NULL, false};
-    command_options output = {false, NULL};
+    command_options output = {false, false, NULL};
 
     while ((opt = getopt_long_only(argc, argv, "trw:f:i:dvh", long_options, NULL)) != -1) {
         switch (opt) {
@@ -408,6 +425,9 @@ int main(int argc, char* argv[])
         case 'D':
             output.details = true;
             break;
+        case 'V':
+            output.verify = true;
+            break;
         case 'v':
             print_version();
             return EXIT_SUCCESS;
@@ -421,7 +441,8 @@ int main(int argc, char* argv[])
     }
     const int command = optind < argc ? find_command(argv[optind]) : -1;
     const int arguments = command == COMMAND_ADDRESS_INFO ? 2 : 1; /* with the command */
-    if (command < 0 || argc - optind != arguments || (output.details && !commands[command].has_details)) {
+    if (command < 0 || argc - optind != arguments || (output.details && !commands[command].has_details) ||
+        (output.verify && !commands[command].has_verify)) {
         print_usage(stderr);
         return EXIT_FAILURE;
     }

@@ -96,7 +96,8 @@ def add_block(blocks, txs, coinbase_script=b"\x51"):
 def test_arguments(directory):
     # an option for another command isn't ignored
     for args in [], ["unknown"], ["getbalance", "1"], ["--unknown", "getbalance"], ["--wallet"], ["addressinfo"], ["addressinfo", "1", "2"], ["getnewaddress", "1"], \
-            ["--details"], ["--details", "getbalance"], ["--details", "create"], ["--details", "sync"], ["--details", "addressinfo", "1"]:
+            ["--details"], ["--details", "getbalance"], ["--details", "create"], ["--details", "sync"], ["--details", "addressinfo", "1"], \
+            ["--verify"], ["--verify", "getbalance"], ["--verify", "create"], ["--verify", "sync"], ["--verify", "checkpassword"], ["--verify", "addressinfo"]:
         messages = wallet(directory, args, code=1)[1]
         if "Usage: bitcoin-wallet" not in messages:
             fail("no help for %s" % args, messages)
@@ -227,9 +228,9 @@ def test_sync(directory):
     db.close()
 
 
-def info(address, index, received="0.00000000", account="m/84h/1h/0h"):
+def info(address, index, received="0.00000000", account="m/84h/1h/0h", verified="no"):
     """what addressinfo prints"""
-    return "address:   %s\ntype:      P2WPKH\npath:      %s/0/%d\nreceived:  %s BTC\n" % (address, account, index, received)
+    return "address:   %s\ntype:      P2WPKH\npath:      %s/0/%d\nreceived:  %s BTC\nverified:  %s\n" % (address, account, index, received, verified)
 
 
 def test_addresses(directory):
@@ -273,6 +274,90 @@ def test_addresses(directory):
     check(info(address, 0, account="m/84h/0h/0h"), wallet(directory, ["-w", "main.db", "addressinfo", address], network=False)[0], "wrong info on the main network")
 
 
+def change_file(file, sql, other=None):
+    """what an attacker does, who can write to the file. other: another wallet file, as the database other"""
+    db = sqlite3.connect(file)
+    if other:
+        db.execute("ATTACH ? AS other", (other,))
+    for statement in sql:
+        db.execute(statement)
+    db.commit()
+    db.close()
+
+
+REPLACE_ACCOUNT = ["UPDATE main.meta SET value = (SELECT value FROM other.meta WHERE key = 'account') WHERE key = 'account'"]
+REPLACE_ALL = REPLACE_ACCOUNT + ["DROP TRIGGER main.secrets_delete", "DELETE FROM main.secrets", "INSERT INTO main.secrets SELECT * FROM other.secrets"]
+
+
+def test_verify(directory):
+    """compare the addresses with the master key"""
+    no_block = "No block is known yet, use the command sync\n"
+    unknown = "Error: %s isn't one of the first %d addresses of wallet-regtest.db\n"
+    dont_use = "Don't use it. It only belongs to you if a newer copy of the file has given it out\n"
+    changed = "Error: the addresses of wallet-regtest.db don't belong to its key. Don't use them, the file was changed\n"
+    replaced = "Error: wallet-regtest.db has no password, the key in it isn't encrypted. If you have set one, somebody has changed the file, so don't use its addresses\n"
+    file, original, attacker = [os.path.join(directory, name) for name in ("wallet-regtest.db", "original.db", "attacker.db")]
+    correct = PASSWORD + "\n"
+
+    def next_index():
+        db = sqlite3.connect(file)
+        index = db.execute("SELECT value FROM meta WHERE key = 'next_index'").fetchone()[0]
+        db.close()
+        return index
+
+    wallet(directory, ["create"], stdin=correct)
+    first, messages = wallet(directory, ["getnewaddress", "--verify"], stdin=correct)
+    check("The address is verified\n", messages, "wrong message")
+    first = first.strip()
+    script_of(first)
+    # no hint without the option
+    second, messages = wallet(directory, ["getnewaddress"])
+    check("", messages, "getnewaddress has a message")
+    second = second.strip()
+    check(("%s  0.00000000 BTC\n%s  0.00000000 BTC\n" % (first, second), "The addresses are verified\n" + no_block),
+          wallet(directory, ["--verify", "listaddresses"], stdin=correct), "wrong list")
+    third, _, path = wallet(directory, ["--verify", "--details", "getnewaddress"], stdin=correct)[0].split()
+    check("m/84h/1h/0h/0/2", path, "wrong details")
+    check((info(second, 1, verified="yes"), no_block), wallet(directory, ["addressinfo", "--verify", second], stdin=correct), "wrong info")
+    check((info(second, 1), no_block), wallet(directory, ["addressinfo", second]), "wrong info without the password")
+
+    # With a wrong password, there is no result and no new address
+    commands = ["getnewaddress"], ["listaddresses"], ["addressinfo", first]
+    for command in commands:
+        for stdin, error in ("wrong\n", "wallet-regtest.db: wrong password"), ("\n", "wallet-regtest.db: wrong password"), ("", "there is no password in the input"):
+            check("Error: %s\n" % error, wallet(directory, command + ["--verify"], code=1, stdin=stdin)[1], "wrong error of %s for %r" % (command, stdin))
+    check(3, next_index(), "an address was used up")
+    # nobody has to type the password for something that isn't an address
+    check("Error: 1: invalid address\n", wallet(directory, ["addressinfo", "--verify", "1"], code=1)[1], "wrong error for an invalid address")
+
+    # Somebody replaces the public key, or the whole wallet. Everything looks normal without the password
+    shutil.copy(file, original)
+    os.remove(file)
+    wallet(directory, ["create"], stdin="\n")
+    foreign = wallet(directory, ["getnewaddress"])[0].strip()
+    os.rename(file, attacker)
+    for sql, error in (REPLACE_ACCOUNT, changed), (REPLACE_ALL, replaced):
+        shutil.copy(original, file)
+        change_file(file, sql + ["UPDATE main.meta SET value = 0 WHERE key = 'next_index'"], attacker)
+        check((foreign + "\n", ""), wallet(directory, ["getnewaddress"]), "the attack doesn't work without the password")
+        for command in commands + (["addressinfo", foreign],):
+            check(error, wallet(directory, command + ["--verify"], code=1, stdin=correct)[1], "%s didn't notice the attack" % command)
+        check(1, next_index(), "an address was used up")
+
+        # The attacker restores the file. The wallet is right again, but not the address that it has printed before
+        shutil.copy(original, file)
+        check("The password is correct\n", wallet(directory, ["checkpassword"], stdin=correct)[0], "the restored file is wrong")
+        check(unknown % (foreign, 103) + dont_use, wallet(directory, ["addressinfo", "--verify", foreign], code=1, stdin=correct)[1], "the address of the attacker was accepted")
+        check(unknown % (foreign, 103), wallet(directory, ["addressinfo", foreign], code=1)[1], "wrong error without the password")
+        check(info(first, 0, verified="yes"), wallet(directory, ["addressinfo", "--verify", first], stdin=correct)[0], "the old address is wrong")
+
+    # nothing can be verified without a password in the wallet
+    os.remove(file)
+    os.rename(attacker, file)
+    for command in commands:
+        check(replaced, wallet(directory, command[:1] + [foreign] * (len(command) - 1) + ["--verify"], code=1, stdin="\n")[1], "%s verified a wallet without a password" % command)
+
+
 def test_password(directory):
     """the password is the first line of stdin"""
     file = os.path.join(directory, "wallet-regtest.db")
@@ -307,12 +392,7 @@ def test_password(directory):
     # somebody replaces the public key, to get the payments. It is the one of m/84h/1h/0h of another wallet
     os.rename(file, os.path.join(directory, "changed.db"))
     wallet(directory, ["create"], stdin="\n")
-    account = "SELECT value FROM meta WHERE key = 'account'"
-    db = sqlite3.connect(os.path.join(directory, "changed.db"))
-    db.execute("ATTACH ? AS other", (file,))
-    db.execute("UPDATE main.meta SET value = (%s) WHERE key = 'account'" % account.replace("meta", "other.meta"))
-    db.commit()
-    db.close()
+    change_file(os.path.join(directory, "changed.db"), REPLACE_ACCOUNT, file)
     messages = wallet(directory, ["--wallet", "changed.db", "checkpassword"], code=1, stdin=PASSWORD + "\n")[1]
     check("Error: the addresses of changed.db don't belong to its key. Don't use them, the file was changed\n", messages, "the changed file was accepted")
 
@@ -337,7 +417,7 @@ def terminal(directory, command, dialog, code=0, kill=None):
 
     if not has_echo():
         fail("the test needs a terminal with echo")
-    process = Popen(tool_command("bitcoin-wallet") + ["--regtest", command], cwd=directory, stdin=side, stdout=side, stderr=side, preexec_fn=set_terminal)
+    process = Popen(tool_command("bitcoin-wallet") + ["--regtest"] + command.split(), cwd=directory, stdin=side, stdout=side, stderr=side, preexec_fn=set_terminal)
     seen, position = "", 0
     end = time.time() + 120 # valgrind is slow
     while True:
@@ -399,10 +479,16 @@ def test_terminal(directory):
     check("Password: \nThe password is correct\n", terminal(directory, "checkpassword", [("Password: ", PASSWORD + "\n")]), "wrong dialog of checkpassword")
     check("Password: \nError: wallet-regtest.db: wrong password\n", terminal(directory, "checkpassword", [("Password: ", PASSWORD + "x\n")], 1), "wrong dialog of checkpassword")
     check(("The password is correct\n", ""), wallet(directory, ["checkpassword"], stdin=PASSWORD + "\n"), "another password in a script")
+    seen = terminal(directory, "getnewaddress --verify", [("Password: ", PASSWORD + "\n")])
+    address = wallet(directory, ["listaddresses"])[0].split()[0]
+    check("Password: \nThe address is verified\n%s\n" % address, seen, "wrong dialog of getnewaddress")
+    # Ctrl-C doesn't use up an address
+    terminal(directory, "getnewaddress --verify", [("Password: ", "abc\3")], -signal.SIGINT)
+    check(1, len(wallet(directory, ["listaddresses"])[0].splitlines()), "an address was used up")
 
 
 def main():
-    for test in test_arguments, test_files, test_addresses, test_password, test_terminal, test_sync:
+    for test in test_arguments, test_files, test_addresses, test_verify, test_password, test_terminal, test_sync:
         with tempfile.TemporaryDirectory() as directory:
             test(directory)
 
