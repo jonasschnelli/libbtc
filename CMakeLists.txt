@@ -107,13 +107,25 @@ FOREACH(WARNING_FLAG -Wall -Wextra -Wstrict-prototypes)
         ADD_COMPILE_OPTIONS(${WARNING_FLAG})
     ENDIF()
 ENDFOREACH()
-# only for the libraries, unittester.c declares the test functions itself
-CHECK_C_COMPILER_FLAG(-Wmissing-prototypes HAVE_CFLAG_Wmissing_prototypes)
+# only for the libraries, the tests can do these things
+SET(LIBRARY_WARNINGS "")
+FOREACH(WARNING_FLAG -Wmissing-prototypes -Wvla -Wformat=2)
+    STRING(MAKE_C_IDENTIFIER "HAVE_CFLAG${WARNING_FLAG}" WARNING_FLAG_VAR)
+    CHECK_C_COMPILER_FLAG(${WARNING_FLAG} ${WARNING_FLAG_VAR})
+    IF(${WARNING_FLAG_VAR})
+        LIST(APPEND LIBRARY_WARNINGS ${WARNING_FLAG})
+    ENDIF()
+ENDFOREACH()
 
 # hardening
+IF(UNIX AND NOT APPLE)
+    # a large variable can't jump over the end of the stack
+    SET(STACK_CLASH_FLAG -fstack-clash-protection)
+ENDIF()
 SET(CMAKE_REQUIRED_FLAGS "-Wformat") # required by format-security (GCC)
 FOREACH(HARDENING_FLAG
     -fstack-protector-strong
+    ${STACK_CLASH_FLAG}
     -Werror=implicit-function-declaration
     -Wformat
     -Werror=format-security)
@@ -200,9 +212,7 @@ FUNCTION(LIBBTC_ADD_LIBRARY NAME)
         TARGET_COMPILE_DEFINITIONS(${NAME} PUBLIC LIBBTC_SHARED) # for Windows, see LIBBTC_API
         SET(PC_CFLAGS " -DLIBBTC_SHARED")
     ENDIF()
-    IF(HAVE_CFLAG_Wmissing_prototypes)
-        TARGET_COMPILE_OPTIONS(${NAME} PRIVATE -Wmissing-prototypes)
-    ENDIF()
+    TARGET_COMPILE_OPTIONS(${NAME} PRIVATE ${LIBRARY_WARNINGS})
     TARGET_INCLUDE_DIRECTORIES(${NAME} PUBLIC
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
         $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)

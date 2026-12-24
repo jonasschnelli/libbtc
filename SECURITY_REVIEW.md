@@ -2,7 +2,7 @@
 
 **Scope:** all first-party C code that the CMake build compiled at the reviewed commit: `src/*.c`, `src/logdb/*.c`, `src/tools/*.c` and `include/btc/*.h`. I also read the parts of vendored `trezor-crypto` that libbtc called (base58, segwit_addr, hasher, memzero) and the libsecp256k1 glue. I did not audit libsecp256k1 itself. `logdb` and `trezor-crypto` have been removed since.
 **Commit reviewed:** `92c44b2` (master), 2026-12-21.
-**Status of the findings:** commit `7254a747` (branch `restructure`), 2026-12-23 (see [section 0](#0-status-after-the-fixes))
+**Status of the findings:** branch `wallet`, 2026-12-23 (see [section 0](#0-status-after-the-fixes))
 
 ---
 
@@ -657,7 +657,7 @@ This list only contains what is still open.
 1. **Fail closed, without `assert`.** The core and `net.c` have no `assert` any more. New checks should be real ones: release builds define `NDEBUG` and remove every `assert`.
 2. **Finish the SPV security model.** [0.8](#08-the-network-client) lists what is missing: newer checkpoints or a minimum chain work, a peer manager that remembers good nodes, a callback for blocks that aren't part of the best chain any more, and later BIP157/158 filters and BIP324.
 3. **Encrypt the master key of the wallet** with a passphrase, before it holds real funds. The rest of the key storage was redesigned, see [0.10](#010-the-wallet).
-4. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, RELRO/now, `-Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes`, and errors for implicit declarations and insecure format strings. Still missing: `-Wformat=2 -Wconversion -Wvla`, `-D_FORTIFY_SOURCE=3`, `-fstack-clash-protection`, `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
+4. **Add more compiler and runtime hardening in CMake.** Already set: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2`, `-fstack-clash-protection` (not on macOS and Windows), RELRO/now, `-Wall -Wextra -Wstrict-prototypes -Wmissing-prototypes -Wvla -Wformat=2`, and errors for implicit declarations and insecure format strings. Still missing: `-Wconversion`, `-D_FORTIFY_SOURCE=3` (GCC older than 12 warns about it), `-ftrivial-auto-var-init=zero`, and a check that the tools are linked as PIE.
 5. **Make the API safer.** Every function that writes into a caller buffer should take its size and return an error or the length written. [0.1](#01-still-open-in-the-core) lists the most important ones that don't.
 
 ---
