@@ -486,3 +486,18 @@ bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, u
     *programm_len_out = (int)(script->len - 2);
     return true;
 }
+
+int64_t btc_script_get_dust_limit(const cstring* script)
+{
+    /* nobody can spend these, so they aren't stored */
+    if ((script->len > 0 && (uint8_t)script->str[0] == OP_RETURN) || script->len > (size_t)MAX_SCRIPT_SIZE)
+        return 0;
+
+    /* 3 satoshis for each virtual byte of the output and of the input that spends it. For the
+       input, Bitcoin Core uses the size of P2WPKH or P2PKH, whatever the script is */
+    uint8_t version, program[40];
+    int program_len;
+    const size_t output_size = 8 + (script->len < 253 ? 1 : 3) + script->len;
+    const size_t input_size = btc_script_is_witnessprogram(script, &version, program, &program_len) ? 67 : 148;
+    return 3 * (int64_t)(output_size + input_size);
+}

@@ -277,6 +277,7 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/sha2.h
         include/btc/taproot.h
         include/btc/tx.h
+        include/btc/txbuilder.h
         include/btc/utils.h
         include/btc/vector.h
     SOURCES
@@ -303,6 +304,7 @@ LIBBTC_ADD_LIBRARY(btc
         src/tx.c
         src/tx_sighash.c
         src/tx_sign.c
+        src/txbuilder.c
         src/utils.c
         src/vector.c
         ${SECP256K1}
@@ -405,7 +407,7 @@ ENDIF()
 # ---- fuzzing ----
 
 IF(WITH_FUZZ)
-    FOREACH(FUZZ_TARGET tx script address key taproot)
+    FOREACH(FUZZ_TARGET tx script address key taproot txbuilder)
         LIBBTC_ADD_FUZZ_TARGET(${FUZZ_TARGET} btc)
     ENDFOREACH()
 ENDIF()
@@ -435,6 +437,7 @@ IF(USE_TESTS)
         test/taproot_tests.c
         test/tool_tests.c
         test/tx_tests.c
+        test/txbuilder_tests.c
         test/unittester.c
         test/utils_tests.c
         test/vector_tests.c
@@ -447,9 +450,11 @@ IF(USE_TESTS)
         GET_FILENAME_COMPONENT(TAPROOT_VECTORS_PATH "${TAPROOT_VECTORS}" ABSOLUTE)
         TARGET_COMPILE_DEFINITIONS(tests PRIVATE TAPROOT_VECTORS_FILE="${TAPROOT_VECTORS_PATH}")
     ENDIF()
-    # for regtest_taproot.py, which needs Bitcoin Core
+    # for regtest_taproot.py and regtest_builder.py, which need Bitcoin Core
     ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)
     TARGET_LINK_LIBRARIES(regtest_helper PRIVATE btc)
+    ADD_EXECUTABLE(regtest_builder_helper test/regtest_builder_helper.c)
+    TARGET_LINK_LIBRARIES(regtest_builder_helper PRIVATE btc)
 
     IF(WITH_TOOLS)
         LIBBTC_ADD_TOOL_TESTS(tooltests tooltests.py)

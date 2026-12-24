@@ -27,6 +27,7 @@ Features
 * Addresses: P2PKH, P2SH-P2WPKH, P2WPKH and P2TR (Taproot without scripts, BIP86) from a key. All types, including P2WSH and future versions of SegWit (Bech32 and Bech32m), from and to an output script
 * Transactions: create, parse, serialize, get the weight and the virtual size, and calculate the signature hash (original, SegWit version 0, and Taproot with BIP341 and BIP342)
 * Signing of P2PKH, P2WPKH and P2SH-P2WPKH inputs, and of P2TR inputs with the key (BIP341) or with a script (BIP342). For other legacy scripts, such as multisig, libbtc calculates the signature, but doesn't assemble the input
+* A transaction builder: from inputs, outputs and a fee rate to the signed transaction, with the change and with limits for the fee
 * Scripts: parse, build and find out the type
 * SHA-256 (with the CPU instructions of x86_64 and arm64), SHA-512, HMAC and RIPEMD-160, ported from Bitcoin Core
 
@@ -64,7 +65,7 @@ Facts
 | Memory | Signing a transaction with one input takes about 2.8 KB of stack and 0.8 KB of heap for SegWit, and 5.8 KB of stack and 0.7 KB of heap for Taproot | [doc/benchmarks.md](doc/benchmarks.md) |
 | Speed | 15 µs to sign and 24 µs to verify (AMD Ryzen 7 7700) | [doc/benchmarks.md](doc/benchmarks.md) |
 | Tests | The unit tests execute 93% of the lines and 85% of the branches of the core. They include the official vectors of BIP32, BIP86, BIP143, BIP340, BIP341, BIP350, BIP386, BIP387, NIST and RFC 4231, the Taproot data in the PSBTs of BIP371 and BIP373, and the addresses, private keys and Taproot spends of Bitcoin Core's tests. See [the Taproot vectors](#test-vectors-for-taproot) | [test/](test/) |
-| Fuzzing | Six targets for everything that parses foreign data in the core and in the P2P messages | [doc/fuzzing.md](doc/fuzzing.md) |
+| Fuzzing | Eight targets for everything that reads foreign data in the core and from the P2P network, and for the transaction builder | [doc/fuzzing.md](doc/fuzzing.md) |
 | Portability | C99 without compiler extensions. Linux, macOS, Windows (MinGW), the BSDs and WebAssembly, 32 and 64 bit, little and big endian | [doc/architecture.md](doc/architecture.md#platforms) |
 | CI | Linux (x86-64, arm64, 32 bit and big endian), Windows, FreeBSD and WebAssembly on every push, macOS once a day. ASan, UBSan and Valgrind, which also checks for memory leaks | [ci.yml](.github/workflows/ci.yml), [macos.yml](.github/workflows/macos.yml) |
 
@@ -220,20 +221,23 @@ cmake -S . -B build -DTAPROOT_VECTORS=all_vectors.h
 
 What these tests can't check:
 
-* **The result of a script.** libbtc has no script interpreter, [Bitcoin Core](#taproot-with-bitcoin-core) has to help there. The tests check that a script belongs to the output, and each signature in it. If a spend is only invalid because of another rule of the script, they don't notice it.
+* **The result of a script.** libbtc has no script interpreter, [Bitcoin Core](#transactions-with-bitcoin-core) has to help there. The tests check that a script belongs to the output, and each signature in it. If a spend is only invalid because of another rule of the script, they don't notice it.
 * **Signatures with an annex**, which libbtc doesn't support. The tests only check that the script belongs to the output.
 * **Spends with the rules of Taproot switched off.** `make_taproot_vectors.py` leaves them out, because they are always valid.
 * **MuSig2 and Miniscript**, which libbtc doesn't have.
 
-#### Taproot with Bitcoin Core
+#### Transactions with Bitcoin Core
 
 libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with P2TR, P2WPKH, P2SH-P2WPKH and P2PKH inputs together. It has to refuse 10 wrong ones.
 
 ```
 BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_builder.py build
 ```
 
-This takes a few seconds and isn't part of `ctest`, CI has a job for it. The node uses a temporary directory and has no connection to other nodes. If you run a node on the same computer, it isn't touched.
+`regtest_builder.py` does the same with 83 transactions of the transaction builder, 60 of them random. The node also has to calculate the same fee, a size that isn't larger than the one of the builder, and the same dust limits.
+
+Both take a few seconds and aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
 
 #### Walkthrough with Bitcoin Core
 

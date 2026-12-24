@@ -173,6 +173,54 @@ target_link_libraries(app PRIVATE btc)      # or btc_net, btc_wallet
 
 The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core`, users before the libraries they use.
 
+## Which functions to use
+
+The core has functions for simple and for unusual tasks. Start with the first ones, and only go further down if they don't fit:
+
+| Level | Headers | For |
+|---|---|---|
+| Complete tasks | `txbuilder.h`, `address.h`, `btc_hdnode_generate` and `btc_hdnode_derive` in `bip32.h`, the functions with `hex` in `tx.h` | Applications that create keys and addresses, and pay |
+| Building blocks | `tx.h`, `script.h`, `taproot.h`, `ecc_key.h`, `bip32.h`, `base58.h`, `segwit_addr.h` | Own scripts, other hash types, everything with more than one signer |
+| Primitives | `ecc.h`, `hash.h`, `serialize.h`, `cstr.h`, `vector.h` | Protocols that libbtc doesn't know |
+
+The functions for complete tasks only use public functions of the levels below, so an application can always replace one of them by its own code. They have a few rules in common:
+
+* The result is a `btc_error` (`error.h`), and `BTC_OK` is 0. `btc_error_to_str` returns a text for it.
+* Outputs come last, and a buffer has its size next to it. After an error, outputs are empty or `NULL`.
+* Nothing is printed, and nothing is stored between two calls, except in the builder. Private keys are erased, also after an error.
+
+### Creating a transaction
+
+This spends one output, pays to an address, and sends the rest back:
+
+```c
+btc_tx* tx;
+char* hex;
+btc_txbuilder* builder = btc_txbuilder_new(&btc_chainparams_main);
+btc_txbuilder_add_input(builder, txid, 0, 100000, my_address);        /* what the output is worth, and its address */
+btc_txbuilder_add_output(builder, recipient, 60000);
+btc_txbuilder_set_change(builder, my_change_address, 5000);           /* 5 satoshis per virtual byte */
+btc_txbuilder_add_key(builder, &key);
+btc_error error = btc_txbuilder_sign(builder, &tx);
+btc_txbuilder_free(builder);
+if (error) {
+    fprintf(stderr, "%s\n", btc_error_to_str(error));
+    return false;
+}
+if (btc_tx_to_hex(tx, &hex) == BTC_OK) {
+    puts(hex);
+    btc_free(hex);
+}
+btc_tx_free(tx);
+```
+
+* **Only the last result has to be checked.** The builder remembers the first error, and doesn't create a transaction after it.
+* `btc_txbuilder_get_fee` returns the fee, the change and the size before anything is signed, so an application can show them to the user.
+* The builder doesn't choose the inputs, and doesn't know if they are already spent. That is the task of a wallet.
+* `btc_txid_from_hex` converts a transaction ID. The usual text shows the bytes in reverse order.
+* The amounts have to come from a source that you trust, see [Signing](#signing). As a protection against mistakes, the builder refuses a fee of more than 0.1 BTC, or of more than 0.1 BTC per 1,000 virtual bytes, like Bitcoin Core. `btc_txbuilder_set_fee_limit` changes that.
+* It signs inputs with a single key: P2PKH, P2SH-P2WPKH, P2WPKH, and P2TR without scripts. For everything else, `btc_txbuilder_create` returns the transaction without signatures, or use the functions of `tx.h`.
+
 ## Downloading a single block
 
 `netblock.h` of `btc_net` gets one block, without a scan and independent of the SPV client:

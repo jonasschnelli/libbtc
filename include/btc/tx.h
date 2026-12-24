@@ -37,6 +37,12 @@
 
 LIBBTC_BEGIN_DECL
 
+//! all bitcoins that will ever exist, in satoshis. No amount can be larger
+#define BTC_MAX_MONEY 2100000000000000LL
+
+//! nodes don't relay larger transactions, a miner has to get them directly
+#define BTC_MAX_STANDARD_TX_WEIGHT 400000
+
 typedef struct btc_script_ {
     int* data;
     size_t limit;   // Total size of the vector

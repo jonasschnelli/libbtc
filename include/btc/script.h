@@ -246,6 +246,10 @@ LIBBTC_API bool btc_script_build_witnessprogram(cstring* script, const int versi
 LIBBTC_API bool btc_script_build_p2sh(cstring* script_in, const uint160 hash160);
 LIBBTC_API bool btc_script_get_scripthash(const cstring* script_in, uint160 scripthash);
 
+//! the smallest amount that nodes relay in an output with this script, with the default settings of Bitcoin Core:
+//! 546 satoshis for P2PKH, 540 for P2SH, 294 for P2WPKH, 330 for P2WSH and P2TR, 0 for OP_RETURN
+LIBBTC_API int64_t btc_script_get_dust_limit(const cstring* script);
+
 LIBBTC_API const char* btc_tx_out_type_to_str(const enum btc_tx_out_type type);
 
 //! program_out must have room for 40 bytes

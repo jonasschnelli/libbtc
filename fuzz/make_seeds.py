@@ -355,6 +355,44 @@ streams = {
 }
 
 
+# ---- transaction builder: a list of calls, see fuzz_txbuilder.c ----
+
+
+def amount(value):
+    return b"\0" + struct.pack("<H", value)
+
+
+def add_input(txid, vout, address, value):
+    return bytes([0, txid * 16 + vout, address]) + amount(value)
+
+
+def add_output(address, value):
+    return bytes([100, address]) + amount(value)
+
+
+def set_change(address, rate):
+    return bytes([170, address]) + amount(rate)
+
+
+KEY_0, KEY_1 = b"\xc8\0", b"\xc8\1"
+ALL_TYPES = b"".join(add_input(1, i, i, 10000) for i in range(8))
+builder_calls = {
+    "all-types": ALL_TYPES + add_output(7, 60000) + set_change(2, 1000) + KEY_0 + KEY_1,
+    "missing-key": ALL_TYPES + add_output(7, 60000) + set_change(2, 1000) + KEY_0,
+    "no-change": add_input(1, 0, 3, 50000) + add_output(0, 45000) + KEY_0,
+    "dust-change": add_input(1, 0, 2, 50000) + add_output(3, 49500) + set_change(3, 1000) + KEY_0,
+    "only-change": add_input(1, 0, 1, 50000) + set_change(3, 5000) + KEY_0,
+    "too-little": add_input(1, 0, 0, 1000) + add_output(1, 999) + set_change(3, 1000) + KEY_0,
+    "duplicate": add_input(1, 0, 0, 1000) + add_input(1, 0, 0, 1000) + add_output(1, 100) + KEY_0,
+    "fee-too-high": add_input(1, 0, 3, 50000) + add_output(0, 1000) + b"\xe6" + amount(1000) + amount(10000) + KEY_0,
+    "data-and-locktime": add_input(1, 0, 3, 50000) + b"\xdc\x50" + b"\xf0" + struct.pack("<I", 800000) + b"\xf1" + struct.pack("<I", 1) + KEY_0,
+    "other-script": add_input(1, 0, 3, 50000) + b"\xff\x04" + h("51024e73") + amount(240) + set_change(0, 1) + KEY_0,
+    "wrong-network": add_input(1, 0, 3, 50000) + add_output(8, 1000) + KEY_0,
+    "unsupported-input": add_input(1, 0, 9, 50000) + add_output(0, 1000) + KEY_0,
+    "large-amount": add_input(1, 0, 3, 1000) + bytes([0, 1, 3, 0xff]) + struct.pack("<q", 2100000000000000) + add_output(0, 100) + KEY_0,
+}
+
+
 def write(directory, seeds):
     os.makedirs(directory, exist_ok=True)
     for name, data in seeds.items():
@@ -364,7 +402,8 @@ def write(directory, seeds):
 
 def main():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees)]
+    core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees),
+            ("txbuilder", builder_calls)]
     net = [("p2p", messages), ("net", streams)]
     for part, targets in [("", core), ("net", net)]:
         out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, part, "fuzz", "corpus")

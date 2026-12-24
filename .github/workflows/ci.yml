@@ -87,7 +87,7 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
-            tests: 12 # with the 7 fuzz targets, only the inputs in the repository
+            tests: 13 # with the 8 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -230,7 +230,7 @@ jobs:
 
       - name: Tests
         run: |
-          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 9
+          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 10
           ctest --test-dir build -V -j 2 --timeout 600
 
   # An application can use any of these standards. The library itself is C99.
@@ -317,9 +317,9 @@ jobs:
       - name: Tests
         run: ctest --test-dir build -V --timeout 600
 
-  # Bitcoin Core has to accept and mine the Taproot transactions that libbtc creates
+  # Bitcoin Core has to accept and mine the transactions that libbtc creates
   regtest:
-    name: Taproot with Bitcoin Core
+    name: Transactions with Bitcoin Core
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -340,10 +340,13 @@ jobs:
       - name: Build
         run: |
           cmake -S . -B build -DWITH_TOOLS=OFF
-          cmake --build build -j 4 --target regtest_helper
+          cmake --build build -j 4 --target regtest_helper regtest_builder_helper
 
       - name: Spend Taproot outputs
         run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_taproot.py build
+
+      - name: Transactions of the builder
+        run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_builder.py build
 
   # A short run to find new mistakes early. It starts with the inputs in the
   # repository, see doc/fuzzing.md for how to run it longer.
@@ -354,7 +357,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [tx, script, address, key, taproot, p2p, net]
+        target: [tx, script, address, key, taproot, txbuilder, p2p, net]
         include: # adds the directory of the part to these targets, the core has none
           - target: p2p
             part: net/

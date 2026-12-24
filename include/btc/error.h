@@ -28,7 +28,8 @@ typedef enum btc_error_ {
     BTC_ERR_NO_KEY,             /* the private key that is necessary for this isn't there */
     BTC_ERR_UNSUPPORTED_SCRIPT, /* libbtc doesn't know how to do this with this type of script */
     BTC_ERR_SIGNING_FAILED,
-    BTC_ERR_RANDOM, /* the system has no random numbers */
+    BTC_ERR_RANDOM,       /* the system has no random numbers */
+    BTC_ERR_TX_TOO_LARGE, /* nodes don't relay a transaction with a weight of more than BTC_MAX_STANDARD_TX_WEIGHT */
 } btc_error;
 
 //! a short description in English, without a capital letter and a full stop. Never NULL

@@ -40,6 +40,8 @@ const char* btc_error_to_str(btc_error error)
         return "signing failed";
     case BTC_ERR_RANDOM:
         return "no random numbers available";
+    case BTC_ERR_TX_TOO_LARGE:
+        return "the transaction is too large";
     }
     return "unknown error";
 }
