@@ -136,6 +136,8 @@ static uint32_t get_confirmations(btc_wallet* wallet, uint32_t height)
 static bool print_error(const char* name, btc_error error)
 {
     fprintf(stderr, "Error: %s: %s\n", name, btc_error_to_str(error));
+    if (error == BTC_ERR_UNSUPPORTED_FORMAT)
+        fprintf(stderr, "Build it with the CMake option -DWITH_SQLITE=ON\n");
     return false;
 }
 

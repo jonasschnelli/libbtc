@@ -8,7 +8,7 @@ It has one master key and only one type of address, P2WPKH (`bc1q...`). An appli
 
 ## The program bitcoin-wallet
 
-It needs libevent and SQLite, and isn't built by default:
+It needs libevent, and isn't built by default:
 
 ```
 cmake -S . -B build -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
@@ -131,12 +131,13 @@ There are two formats. Both can do the same, and the file knows which one it is:
 | | `BTC_WALLET_FORMAT_LOGDB`, the default | `BTC_WALLET_FORMAT_SQLITE` |
 |---|---|---|
 | What it is | A file that only grows at its end, see [logdb.md](logdb.md) | A [SQLite](https://sqlite.org) database |
+| Needs | Nothing | SQLite, and the CMake option `-DWITH_SQLITE=ON` |
 | Good for | Everything | Looking at the content with SQL |
 | `bitcoin-wallet create` | `--format logdb`, or nothing | `--format sqlite` |
 | A new wallet | 0.4 KB | 32 KB |
 | Each block | 69 bytes, or 45 if several are written together. They stay in the file, so one year needs up to 3.6 MB | Only the last 1,000 stay |
 
-A wallet can't be converted from one format to the other yet. The difference is only in the file: the wallet keeps its transactions and the last blocks in memory, and calculates the balance from them.
+A build without `WITH_SQLITE` refuses a SQLite file with `BTC_ERR_UNSUPPORTED_FORMAT`, and doesn't change it. A wallet can't be converted from one format to the other yet. The difference is only in the file: the wallet keeps its transactions and the last blocks in memory, and calculates the balance from them.
 
 Only the master key is irreplaceable. The rest can be found again in the blocks.
 

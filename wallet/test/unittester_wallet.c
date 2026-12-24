@@ -65,10 +65,13 @@ extern void test_wallet_failed_create(void);
 extern void test_wallet_damaged_while_open(void);
 extern void test_wallet_crashes(void);
 extern void test_wallet_failures(void);
-/* BTC_WALLET_FORMAT_SQLITE */
+#ifdef WITH_SQLITE
 extern void test_wallet_damaged_secret(void);
 extern void test_wallet_damaged_file(void);
 extern void test_wallet_damaged_content(void);
+#else
+extern void test_wallet_without_sqlite(void);
+#endif
 
 int U_TESTS_RUN = 0;
 int U_TESTS_FAIL = 0;
@@ -98,7 +101,12 @@ int main(void)
 #endif
     u_run_test(test_logdb_no_leaks);
 
-    static const btc_wallet_format FORMATS[] = {BTC_WALLET_FORMAT_LOGDB, BTC_WALLET_FORMAT_SQLITE};
+    static const btc_wallet_format FORMATS[] = {
+        BTC_WALLET_FORMAT_LOGDB,
+#ifdef WITH_SQLITE
+        BTC_WALLET_FORMAT_SQLITE,
+#endif
+    };
     for (size_t i = 0; i < sizeof(FORMATS) / sizeof(FORMATS[0]); i++) {
         printf("format %d\n", (int)FORMATS[i]);
         set_wallet_test_format(FORMATS[i]);
@@ -138,10 +146,14 @@ int main(void)
     u_run_test(test_wallet_crashes);
     u_run_test(test_wallet_failures);
 
+#ifdef WITH_SQLITE
     set_wallet_test_format(BTC_WALLET_FORMAT_SQLITE);
     u_run_test(test_wallet_damaged_secret);
     u_run_test(test_wallet_damaged_file);
     u_run_test(test_wallet_damaged_content);
+#else
+    u_run_test(test_wallet_without_sqlite);
+#endif
 
     btc_ecc_stop();
     return U_TESTS_FAIL;

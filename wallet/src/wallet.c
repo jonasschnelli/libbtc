@@ -670,23 +670,43 @@ static btc_error test_password(btc_wallet* wallet, const char* password)
     return error ? BTC_ERR_INVALID_DATA : BTC_OK; /* the password itself can't be wrong */
 }
 
-static btc_error create_store(const char* path, btc_wallet_format format, const wallet_keys* keys, wallet_store** store_out)
+static btc_error find_store(btc_wallet_format format, const wallet_store_methods** methods_out)
 {
     switch (format) {
     case BTC_WALLET_FORMAT_LOGDB:
-        return btc_wallet_store_logdb.create(path, keys, store_out);
+        *methods_out = &btc_wallet_store_logdb;
+        return BTC_OK;
     case BTC_WALLET_FORMAT_SQLITE:
-        return btc_wallet_store_sqlite.create(path, keys, store_out);
+#ifdef WITH_SQLITE
+        *methods_out = &btc_wallet_store_sqlite;
+        return BTC_OK;
+#else
+        return BTC_ERR_UNSUPPORTED_FORMAT;
+#endif
     }
     return BTC_ERR_INVALID_ARGUMENT;
 }
 
-/* The first bytes of the file decide. SQLite looks at them itself, because nobody else should open its files, see
-   has_sqlite_format */
+/* The first bytes of the file decide */
 static btc_error open_store(const char* path, wallet_store** store_out)
 {
+#ifdef WITH_SQLITE
+    /* SQLite looks at them itself, because nobody else should open its files, see has_sqlite_format */
     const btc_error error = btc_wallet_store_sqlite.open(path, store_out);
     return error || *store_out ? error : btc_wallet_store_logdb.open(path, store_out);
+#else
+    static const char SQLITE_MAGIC[16] = "SQLite format 3"; /* with the 0 at the end */
+    char start[sizeof(SQLITE_MAGIC)];
+    const btc_error error = btc_wallet_store_logdb.open(path, store_out);
+    if (error != BTC_ERR_INVALID_DATA)
+        return error;
+    /* it isn't damaged if it only needs another build of libbtc */
+    FILE* file = fopen(path, "rb");
+    const bool is_sqlite = file && fread(start, 1, sizeof(start), file) == sizeof(start) && memcmp(start, SQLITE_MAGIC, sizeof(start)) == 0;
+    if (file)
+        fclose(file);
+    return is_sqlite ? BTC_ERR_UNSUPPORTED_FORMAT : error;
+#endif
 }
 
 btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
@@ -702,6 +722,10 @@ btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format,
         password = NULL;
     if (password && !is_valid_password(password))
         return BTC_ERR_INVALID_PASSWORD;
+    const wallet_store_methods* methods;
+    const btc_error format_error = find_store(format, &methods);
+    if (format_error)
+        return format_error;
 
     /* The encryption takes some time, so it comes before the file. Otherwise, a program that is interrupted would leave
        a file behind that can't be used */
@@ -709,7 +733,7 @@ btc_error btc_wallet_create_from_key(const char* path, btc_wallet_format format,
     wallet_store* store = NULL;
     btc_error error = make_keys(chain, master, birthday, password, &keys);
     if (!error)
-        error = create_store(path, format, &keys, &store);
+        error = methods->create(path, &keys, &store);
     btc_mem_zero(&keys, sizeof(keys));
     if (error)
         return error;

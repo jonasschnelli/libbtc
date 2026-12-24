@@ -58,7 +58,8 @@ typedef struct btc_wallet_ btc_wallet;
 /* Both formats can do the same. A wallet can't be converted from one to the other. More: doc/wallet.md */
 typedef enum btc_wallet_format_ {
     BTC_WALLET_FORMAT_LOGDB = 0, /* the default: a small file that only grows at its end, see doc/logdb.md */
-    BTC_WALLET_FORMAT_SQLITE     /* a SQLite database, for example to search it with SQL */
+    BTC_WALLET_FORMAT_SQLITE     /* a SQLite database, for example to search it with SQL. Only if libbtc was built with
+                                    WITH_SQLITE, otherwise there is BTC_ERR_UNSUPPORTED_FORMAT */
 } btc_wallet_format;
 
 /* If one of these functions fails, wallet_out is NULL. Every wallet has to be closed. */
@@ -77,7 +78,7 @@ LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, btc_wallet_for
 //! - BTC_ERR_FILE: the file doesn't exist or can't be used
 //! - BTC_ERR_FILE_IN_USE: it is open somewhere else, also after waiting for half a second
 //! - BTC_ERR_INVALID_DATA: it isn't a wallet, or it is damaged. Then it isn't changed
-//! - BTC_ERR_WRONG_NETWORK, BTC_ERR_NEWER_VERSION
+//! - BTC_ERR_WRONG_NETWORK, BTC_ERR_NEWER_VERSION, BTC_ERR_UNSUPPORTED_FORMAT
 LIBBTC_API btc_error btc_wallet_open(const char* path, const btc_chainparams* chain, btc_wallet** wallet_out);
 
 //! write everything and free the wallet, also after an error. NULL is allowed

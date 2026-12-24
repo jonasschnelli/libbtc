@@ -12,7 +12,7 @@ The core library, the network client and the wallet are fixed. Sections 1 to 6 a
 
 **In scope:** keys, BIP32, base58/bech32, scripts, transactions, signing, serialization, RNG, memory helpers, AES (removed since), the P2P message codec (`protocol.c`), `bitcointool`, option parsing of `bitcoin-send-tx`, CMake and tests.
 **Fixed in a second step:** the network client (`net.c`, `netspv.c`, `headersdb_file.c`, `bitcoin-spv.c`, `bitcoin-send-tx.c`). The SPV client, its headers database and the handling of connections were rewritten. All findings about them are fixed, except for a part of M-21 (see [0.8](#08-the-network-client)).
-**Fixed in a third step:** the wallet (`wallet.c`), which was rewritten with SQLite, see [0.10](#010-the-wallet). **Do not rely on it for real funds:** it is new, and nobody has reviewed it yet. The network client is safe to run against malicious peers as far as we know, but it hasn't been used much, so it stays experimental.
+**Fixed in a third step:** the wallet (`wallet.c`), which was rewritten, see [0.10](#010-the-wallet). **Do not rely on it for real funds:** it is new, and nobody has reviewed it yet. The network client is safe to run against malicious peers as far as we know, but it hasn't been used much, so it stays experimental.
 
 | Severity | Total | Fixed | Partly fixed | Deferred | Accepted |
 |---|---|---|---|---|---|
@@ -90,7 +90,7 @@ Later, each of the two got its own directory, `net/` and `wallet/`, with its hea
 
 `src/logdb` was removed. Nothing used it any more: the wallet writes its own file, and `headersdb.h` only included the headers. It also didn't provide the crash safety it was meant for: a file with one incomplete record at the end was refused as a whole, and nothing was synced to disk.
 
-The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document, but the code and its tests only exist in the git history and in [liblogdb](https://github.com/liblogdb/liblogdb). The wallet uses SQLite now.
+The findings about logdb (M-16, N-2, N-3, N-4, N-11, N-12) stay in this document, but the code and its tests only exist in the git history and in [liblogdb](https://github.com/liblogdb/liblogdb). The wallet uses a new append-only file with the same name and nothing else in common, see [doc/logdb.md](doc/logdb.md). It ignores an incomplete write at the end, and waits until the data is on the disk.
 
 ### 0.7 Fuzz targets
 
@@ -137,14 +137,15 @@ Bitcoin Core accepted 83 transactions of the builder, 60 of them random, and cal
 
 ### 0.10 The wallet
 
-It was written again from scratch, on top of SQLite. [doc/wallet.md](doc/wallet.md) explains how it works and how it was checked. **Nobody but the author (an AI) has reviewed it yet.** What to know about its security:
+It was written again from scratch, first on top of SQLite. Now its default is an append-only file, [logdb](doc/logdb.md), and SQLite is optional. [doc/wallet.md](doc/wallet.md) explains how it works and how it was checked. **Nobody but the author (an AI) has reviewed it yet.** What to know about its security:
 
 * **The master key is only encrypted if there is a password (H-3).** Without one, only the permissions of the file protect it, and Windows doesn't get any. This is the default on purpose, because a lost password means lost bitcoins.
-* The password goes through scrypt (N = 2^17, r = 8, p = 1), with a random salt. ChaCha20-Poly1305 encrypts the key with the result. Both are part of the core and give the same results as OpenSSL in random comparisons. The plain text never gets into SQLite, so neither the file nor its journal contains it.
+* The password goes through scrypt (N = 2^17, r = 8, p = 1), with a random salt. ChaCha20-Poly1305 encrypts the key with the result. Both are part of the core and give the same results as OpenSSL in random comparisons. The plain text never gets into the code for the file, so neither the file nor a journal of SQLite contains it.
 * **The addresses, transactions and the extended public key of the account aren't encrypted.** They can't be used for spending. If somebody replaces the public key in the file, new addresses belong to them. An encrypted wallet notices this when the password is used: with `checkpassword`, or with the option `--verify` for an address. An unencrypted one notices it when it is opened, but not if the master key was replaced too.
 * scrypt settings in a file that would need more than 1 GB of memory are refused.
 * The wallet trusts the application that gives it the blocks. It only refuses a block that doesn't follow the last one, impossible amounts, and an output that is spent twice.
-* It uses fixed SQL statements with bound parameters. No text of a transaction becomes part of a statement.
+* **The checksums in the file only find accidents.** Somebody who can write to it can also calculate them. The keys are only accepted in the first commit, so a later record can't replace them.
+* With SQLite, it uses fixed statements with bound parameters. No text of a transaction becomes part of a statement.
 * A payment to a key in the lookup window moves the index of the next address. Only somebody who knows the extended public key can calculate these addresses, so a stranger can't use this to waste them.
 * `bitcoin-wallet` never prints the master key. It reads the password only from stdin, not from the command line, and hides it in a terminal. It inherits the limits of the network client, see [0.8](#08-the-network-client): if all nodes belong to an attacker, they can hide payments.
 
@@ -227,7 +228,7 @@ Start parsing 1 transactions...  sync_transaction(pos=0): vin=1 vout=1 value=210
 ## 4. High
 
 ### H-1 `btc_wallet_add_wtx_move()`: use-after-free and double free on every call  **[PoC ✔]**
-> **Status: ✅ Fixed.** The wallet was rewritten with SQLite, this code is gone
+> **Status: ✅ Fixed.** The wallet was rewritten, this code is gone
 
 **Where:** [wallet.c:533-542](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L533-L542)
 
@@ -271,7 +272,7 @@ Also in this function: the `fwrite` result check is inverted ([wallet.c:524](htt
 **Fix:** create the file with `open(..., O_CREAT|O_EXCL, 0600)`. Encrypt secrets (for example AES-256 with a KDF-derived key plus a MAC, or an AEAD). Store public data only in the pubkey cache. Use a hardened account level (BIP44/84). Wipe the buffers.
 
 ### H-4 Wallet records are not length-framed and unknown types are not skipped: transaction bytes can be parsed as a master key
-> **Status: ✅ Fixed.** SQLite separates the records. A transaction can't become a key, and there is exactly one master key, which can't be changed
+> **Status: ✅ Fixed.** Every record has a type and a length, in both formats. A transaction can't become a key, and there is exactly one master key, which can't be changed
 
 **Where:** loader [wallet.c:341-391](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L341-L391); TX writer [wallet.c:520-527](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L520-L527)
 
@@ -541,7 +542,7 @@ PoC: the WIF of key 0 is accepted. `btc_privkey_is_valid` = 0, yet the derived a
 [chainparams.c:40,53](https://github.com/libbtc/libbtc/blob/92c44b2050/src/chainparams.c#L40): exactly **one** DNS seed per network, resolved over plain DNS. The `family` argument is ignored (always `AF_INET`, [net.c:531](https://github.com/libbtc/libbtc/blob/92c44b2050/src/net.c#L531)). There is no address manager, no network-group diversity, and no self-connection nonce check. Together with C-1 and C-2, whoever controls that one seed's DNS answer (or the network path to it) controls everything the client believes.
 
 ### M-22 Private keys are not reliably erased
-> **Status: 🟡 Partly fixed.** Core, tools and wallet wipe with `btc_mem_zero`, and the static hex buffers are gone. `cstr_free` doesn't wipe (no key is stored in a `cstring`), and SQLite keeps a copy of the master key in its memory while a wallet without a password is open
+> **Status: 🟡 Partly fixed.** Core, tools and wallet wipe with `btc_mem_zero`, and the static hex buffers are gone. `cstr_free` doesn't wipe (the wallet wipes the two that contain a key itself), and SQLite keeps a copy of the master key in its memory while a wallet without a password is open
 
 * `memset` right before `free` or before a function returns is removed by optimizing compilers (dead-store elimination): `btc_hdnode_free` ([bip32.c:84-90](https://github.com/libbtc/libbtc/blob/92c44b2050/src/bip32.c#L84-L90)), `btc_hdnode_from_seed`, `btc_hdnode_private_ckd`, `hd_gen_master` ([commontools.c:101-103](https://github.com/libbtc/libbtc/blob/92c44b2050/src/commontools.c#L101-L103)) and others. Use `btc_mem_zero`/`memzero`.
 * Not wiped at all: `node_data` in `btc_hdnode_serialize` ([bip32.c:218-230](https://github.com/libbtc/libbtc/blob/92c44b2050/src/bip32.c#L218-L230)), the decoded buffer in `btc_hdnode_deserialize`, `btc_wallet_free` (`btc_free(wallet->masterkey)` instead of `btc_hdnode_free`, [wallet.c:245](https://github.com/libbtc/libbtc/blob/92c44b2050/src/wallet.c#L245)), tree-owned `whdnode->hdnode`s (leaked, never wiped), `cstr_free` (frees xpriv strings without wiping), `utils_hex_to_uint8`/`utils_uint8_to_hex` static global buffers (keep hex keys for the life of the process), AES key schedule and `mixed` in `aes256_cbc.c`, `hd_print_node` (`pkeybase58c`, `privkey_wif`, `node`), `hd_derive`, and the `btc_key` in `bitcointool sign`.

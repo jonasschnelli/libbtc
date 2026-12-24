@@ -24,6 +24,7 @@ jobs:
       matrix:
         include:
           - name: macOS, clang
+            cmake_args: -DWITH_SQLITE=ON
 
           - name: macOS, ASan + UBSan
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer

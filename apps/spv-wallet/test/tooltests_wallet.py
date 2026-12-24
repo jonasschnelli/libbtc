@@ -598,9 +598,24 @@ def test_terminal(directory):
     check(1, len(wallet(directory, ["listaddresses"])[0].splitlines()), "an address was used up")
 
 
+def has_sqlite():
+    """was libbtc built with it? If not, there is an error that explains it"""
+    with tempfile.TemporaryDirectory() as directory:
+        result = run(tool_command("bitcoin-wallet") + ["--format", "sqlite", "create"], cwd=directory, input=b"\n", stdout=PIPE, stderr=PIPE)
+        if result.returncode == 0:
+            return True
+        error = "Error: wallet.db: this format needs SQLite, but libbtc was built without it\nBuild it with the CMake option -DWITH_SQLITE=ON\n"
+        check((error, []), (result.stderr.decode(), os.listdir(directory)), "wrong error without SQLite")
+        with open(os.path.join(directory, "wallet.db"), "wb") as f:
+            f.write(b"SQLite format 3\0" + bytes(1000))
+        check(error, wallet(directory, ["getbalance"], code=1, network=False)[1], "wrong error for a SQLite file")
+        return False
+
+
 def test_formats(directory):
     """the format only matters for create"""
-    for name, args, start in ("default.db", [], b"logdb\r\n\x1a"), ("logdb.db", ["--format", "logdb"], b"logdb\r\n\x1a"), ("sqlite.db", ["--format", "sqlite"], b"SQLite format 3\0"):
+    formats = [("default.db", [], b"logdb\r\n\x1a"), ("logdb.db", ["--format", "logdb"], b"logdb\r\n\x1a"), ("sqlite.db", ["--format", "sqlite"], b"SQLite format 3\0")]
+    for name, args, start in formats[:3 if has_sqlite() else 2]:
         wallet(directory, ["-w", name] + args + ["create"], stdin=PASSWORD + "\n")
         with open(os.path.join(directory, name), "rb") as f:
             check(start, f.read(len(start)), "wrong format of %s" % name)
@@ -631,7 +646,8 @@ def test_kill(directory):
 
 def main():
     global FORMAT
-    for FORMAT in "logdb", "sqlite":
+    for FORMAT in ["logdb"] + (["sqlite"] if has_sqlite() else []):
+        print("Format of the wallet: " + FORMAT)
         # the others have nothing to do with the file
         extra = [test_arguments, test_terminal, test_formats] if FORMAT == "logdb" else []
         for test in extra + [test_files, test_addresses, test_verify, test_password, test_kill, test_sync]:

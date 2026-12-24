@@ -8,7 +8,7 @@
 
    A store only keeps records, and returns them later. The wallet has everything in memory, calculates the balance and
    decides which transactions belong to it, so this isn't part of a store. To add a format, implement the functions of
-   wallet_store_methods, and add it to create_store and open_store in wallet.c.
+   wallet_store_methods, and add it to find_store and open_store in wallet.c.
 
    A new wallet consists of its keys, which never change. Everything after them is a list of records: */
 
@@ -118,6 +118,6 @@ struct wallet_store_methods_ {
 };
 
 extern const wallet_store_methods btc_wallet_store_logdb;
-extern const wallet_store_methods btc_wallet_store_sqlite;
+extern const wallet_store_methods btc_wallet_store_sqlite; /* only if WITH_SQLITE is defined */
 
 #endif // __LIBBTC_WALLET_STORE_H__

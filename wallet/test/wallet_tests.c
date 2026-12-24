@@ -13,7 +13,9 @@
 #include <sys/stat.h>
 #include <time.h>
 
+#ifdef WITH_SQLITE
 #include <sqlite3.h>
+#endif
 
 #include <btc/memory.h>
 #include <btc/random.h>
@@ -110,6 +112,7 @@ static bool copy_file(const char* from, const char* to)
     return true;
 }
 
+#ifdef WITH_SQLITE
 /* run SQL without the wallet, only for BTC_WALLET_FORMAT_SQLITE */
 static bool change_file(const char* sql)
 {
@@ -119,6 +122,7 @@ static bool change_file(const char* sql)
     sqlite3_close(db);
     return ok;
 }
+#endif
 
 static void free_record(void* record)
 {
@@ -573,11 +577,13 @@ void test_wallet_salt(void)
     btc_wallet_close(wallet);
 
     if (test_format == BTC_WALLET_FORMAT_SQLITE) {
+#ifdef WITH_SQLITE
         /* fails if the salts or the encrypted keys are the same */
         u_assert_int_eq(change_file("ATTACH '" COPY_FILE "' AS copy; CREATE TEMP TABLE same (n CHECK (n = 0));"
                                     "INSERT INTO same SELECT count(*) FROM main.secrets a, copy.secrets b WHERE a.salt = b.salt OR a.value = b.value;"
                                     "INSERT INTO same SELECT count(*) - 1 FROM main.secrets a, copy.secrets b WHERE a.scrypt_n = b.scrypt_n AND length(a.salt) = 16"),
                         true);
+#endif
     } else {
         vector* records = read_records(WALLET_FILE);
         vector* records2 = read_records(COPY_FILE);
@@ -655,6 +661,7 @@ void test_wallet_test_of_new_key(void)
     remove_files();
 }
 
+#ifdef WITH_SQLITE
 /* a damaged or changed file with a password */
 void test_wallet_damaged_secret(void)
 {
@@ -713,6 +720,7 @@ void test_wallet_damaged_secret(void)
     }
     remove_files();
 }
+#endif
 
 void test_wallet_locked(void)
 {
@@ -738,6 +746,7 @@ void test_wallet_other_files(void)
     remove_files();
 }
 
+#ifdef WITH_SQLITE
 void test_wallet_damaged_file(void)
 {
     static const struct {
@@ -872,6 +881,7 @@ void test_wallet_damaged_content(void)
     btc_wallet_close(wallet);
     remove_files();
 }
+#endif
 
 /* A closed wallet with an address, a payment to it in block 1, and one that spends it in block 2. Block 3 was undone.
    Returns the chain, or NULL after an error */
@@ -1296,6 +1306,30 @@ void test_wallet_damaged_while_open(void)
     fclose(copy);
     remove_files();
 }
+
+#ifndef WITH_SQLITE
+/* a SQLite file isn't just invalid, and it isn't changed */
+void test_wallet_without_sqlite(void)
+{
+    btc_wallet* wallet = (btc_wallet*)&wallet;
+    btc_hdnode master;
+    remove_files();
+    get_master(&master);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, BTC_WALLET_FORMAT_SQLITE, &btc_chainparams_main, &master, 0, NULL, &wallet), BTC_ERR_UNSUPPORTED_FORMAT);
+    u_assert_int_eq(wallet == NULL, true);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+
+    static const char CONTENT[100] = "SQLite format 3";
+    static const size_t SIZES[] = {100, 16, 15};
+    for (size_t i = 0; i < 3; i++) {
+        FILE* file = fopen(WALLET_FILE, "wb");
+        fwrite(CONTENT, 1, SIZES[i], file);
+        fclose(file);
+        u_assert_int_eq(open_error(&btc_chainparams_main), SIZES[i] >= 16 ? BTC_ERR_UNSUPPORTED_FORMAT : BTC_ERR_INVALID_DATA);
+    }
+    remove_files();
+}
+#endif
 
 /* =================================== */
 /* ADDRESSES */
@@ -2020,10 +2054,12 @@ void test_wallet_no_leaks(void)
     test_wallet_receive_and_spend();
     test_wallet_invalid_blocks();
     test_wallet_reorg();
-    if (test_format == BTC_WALLET_FORMAT_SQLITE)
-        test_wallet_damaged_file();
-    else
+    if (test_format == BTC_WALLET_FORMAT_LOGDB)
         test_wallet_damaged_records();
+#ifdef WITH_SQLITE
+    else
+        test_wallet_damaged_file();
+#endif
     const long in_use = alloc_count_in_use();
     alloc_count_stop();
     u_assert_int_eq((int)in_use, 0);

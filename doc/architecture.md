@@ -10,7 +10,7 @@ libbtc is three libraries, a few example tools and an app. This document explain
         |          |       +-------+  |
         |          v               v  v
         |      btc_wallet          btc_net  ------> libevent
-        |          |  \----> SQLite   |
+        |          |  \- - > SQLite   |          (only with WITH_SQLITE=ON)
         |          |                  |
         v          v                  v
    +------------------------------------------+
@@ -28,7 +28,7 @@ libbtc is three libraries, a few example tools and an app. This document explain
 |---|---|---|---|---|
 | `libbtc` | `btc`, always built | stable | the C library | Reviewed, fuzzed, tested with the official vectors of the BIPs |
 | `libbtc_net` | `btc_net`, `WITH_NET=ON` | **experimental** | `btc`, libevent | Checks everything a peer sends, tested against malicious peers. New and not used much yet. The API is going to change |
-| `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc`, SQLite | **Not for real funds.** It can only receive. New, and not used much yet. See [wallet.md](wallet.md) |
+| `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc`. SQLite only with `WITH_SQLITE=ON` | **Not for real funds.** It can only receive. New, and not used much yet. See [wallet.md](wallet.md) |
 
 Three rules keep the parts independent:
 
@@ -163,7 +163,7 @@ add_subdirectory(libbtc)
 target_link_libraries(app PRIVATE btc)      # or btc_net, btc_wallet
 ```
 
-The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core -lsqlite3`, users before the libraries they use.
+The order matters for static libraries without these tools: `-lbtc_net -lbtc_wallet -lbtc -levent_core`, users before the libraries they use. With `WITH_SQLITE=ON`, add `-lsqlite3` at the end.
 
 ## Which functions to use
 
@@ -410,10 +410,10 @@ These changes only concern `libbtc_net`:
 | `NULLHASH`, `MSG_TYPE_MASK` | Removed |
 | `bitcoin-spv --timeout` had no effect | Removed |
 
-`libbtc_wallet` was rewritten. No function and no file of the old one can be used any more, and it needs SQLite. The old wallet couldn't read its own files reliably, so there is no conversion. Its master key is at the beginning of the file as text (`xprv...`), and its keys had the path `m/i`.
+`libbtc_wallet` was rewritten. No function and no file of the old one can be used any more. The old wallet couldn't read its own files reliably, so there is no conversion. Its master key is at the beginning of the file as text (`xprv...`), and its keys had the path `m/i`.
 
 A `wallet.db` from before the encryption of the master key is refused too, and stays unchanged. Its table `secrets` contains the master key as text, which `btc_wallet_create_from_key` accepts.
 
-`btc_wallet_create` and `btc_wallet_create_from_key` have a new parameter for the [format of the file](wallet.md#the-file). `BTC_WALLET_FORMAT_LOGDB` is the default for new wallets, `BTC_WALLET_FORMAT_SQLITE` is the format from before. Existing files can still be opened.
+`btc_wallet_create` and `btc_wallet_create_from_key` have a new parameter for the [format of the file](wallet.md#the-file). `BTC_WALLET_FORMAT_LOGDB` is the default for new wallets, `BTC_WALLET_FORMAT_SQLITE` is the format from before. **Existing files need the CMake option `-DWITH_SQLITE=ON`,** which is off by default. Without it, there is the new error `BTC_ERR_UNSUPPORTED_FORMAT`, and the file stays as it is.
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.

@@ -12,8 +12,8 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 |---|---|---|
 | `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
 | `libbtc_net`, P2P and SPV client | **Experimental.** It checks the proof of work and the transactions of every block. [What is missing](SECURITY_REVIEW.md#08-the-network-client) | [libevent](https://github.com/libevent/libevent) |
-| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive. The master key can be encrypted with a password. See [doc/wallet.md](doc/wallet.md) | [SQLite](https://sqlite.org) |
-| `bitcoin-wallet`, an app | **Experimental, not for real funds.** Receives bitcoins, and finds them in the blocks of the P2P network. Its key can have a password. See [doc/wallet.md](doc/wallet.md) | libevent, SQLite |
+| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive. The master key can be encrypted with a password. See [doc/wallet.md](doc/wallet.md) | none, or [SQLite](https://sqlite.org) if you want its format too |
+| `bitcoin-wallet`, an app | **Experimental, not for real funds.** Receives bitcoins, and finds them in the blocks of the P2P network. Its key can have a password. See [doc/wallet.md](doc/wallet.md) | libevent |
 | `bitcointool` and other tools | Examples | |
 
 The experimental parts are off by default, and each of them has its own directory: `net/`, `wallet/` and `apps/`. Everything else is the core. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
@@ -93,13 +93,13 @@ This project uses [Claude](https://claude.com) Opus 5.6 or newer, to write and r
 Building
 --------
 
-libbtc is built with [CMake](https://cmake.org) (3.13 or newer) and a C99 compiler. libevent is needed only for the networking code (`WITH_NET`), and SQLite only for the wallet (`WITH_WALLET`). Both are off by default.
+libbtc is built with [CMake](https://cmake.org) (3.13 or newer) and a C99 compiler. libevent is needed only for the networking code (`WITH_NET`), and SQLite only for wallet files in its format (`WITH_SQLITE`). Both are off by default.
 
 ### Install dependencies
 
 #### macOS
 
-Install the Xcode command line tools and, with [Homebrew](https://brew.sh), CMake and libevent (SQLite is part of macOS):
+Install the Xcode command line tools and, with [Homebrew](https://brew.sh), CMake and libevent. SQLite is part of macOS:
 
 ```
 xcode-select --install
@@ -111,19 +111,21 @@ The Homebrew build of CMake finds libraries installed with Homebrew automaticall
 #### Debian / Ubuntu
 
 ```
-sudo apt-get install build-essential cmake libevent-dev libsqlite3-dev
+sudo apt-get install build-essential cmake libevent-dev
 ```
+
+For `WITH_SQLITE`, also `libsqlite3-dev`.
 
 #### OpenBSD
 
 ```
-doas pkg_add cmake libevent sqlite3
+doas pkg_add cmake libevent
 ```
 
 #### FreeBSD
 
 ```
-pkg install cmake libevent sqlite3
+pkg install cmake libevent
 ```
 
 #### WebAssembly
@@ -168,7 +170,8 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | Option              | Default          | Description                                                         |
 |---------------------|------------------|---------------------------------------------------------------------|
 | `WITH_NET`          | `OFF`            | Build `libbtc_net`, the P2P and SPV client (experimental, requires libevent) |
-| `WITH_WALLET`       | `OFF`            | Build `libbtc_wallet` (experimental, not for real funds, requires SQLite) |
+| `WITH_WALLET`       | `OFF`            | Build `libbtc_wallet` (experimental, not for real funds) |
+| `WITH_SQLITE`       | `OFF`            | `libbtc_wallet` can also use files in the format of SQLite, see [doc/wallet.md](doc/wallet.md#the-file) (requires SQLite) |
 | `WITH_APPS`         | `OFF`            | Build `bitcoin-wallet` (experimental, not for real funds, needs `WITH_NET` and `WITH_WALLET`) |
 | `WITH_TOOLS`        | `ON`             | The `bitcointool` CLI (plus `bitcoin-send-tx` and `bitcoin-spv` if `WITH_NET` is on) |
 | `BUILD_TESTING`     | `ON`             | Build the unit tests                                                |

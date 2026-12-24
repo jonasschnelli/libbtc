@@ -38,6 +38,7 @@ typedef enum btc_error_ {
     BTC_ERR_INVALID_PASSWORD, /* a new password has characters that aren't printable ASCII */
     BTC_ERR_WRONG_PASSWORD, /* or it is missing, or what it protects is damaged */
     BTC_ERR_NOT_ENCRYPTED,  /* there is a password, but nothing that it protects. Maybe somebody has changed the file */
+    BTC_ERR_UNSUPPORTED_FORMAT, /* the file needs SQLite, but libbtc was built without it */
 } btc_error;
 
 //! a short description in English, without a capital letter and a full stop. Never NULL

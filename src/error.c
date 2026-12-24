@@ -58,6 +58,8 @@ const char* btc_error_to_str(btc_error error)
         return "wrong password";
     case BTC_ERR_NOT_ENCRYPTED:
         return "there is a password, but the key isn't encrypted";
+    case BTC_ERR_UNSUPPORTED_FORMAT:
+        return "this format needs SQLite, but libbtc was built without it";
     }
     return "unknown error";
 }

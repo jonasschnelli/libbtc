@@ -64,7 +64,7 @@ jobs:
           - name: Linux, gcc
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON
             tests: 6
 
           # with all Taproot spends of Bitcoin Core, the repository only has the smallest ones of each kind
@@ -73,13 +73,13 @@ jobs:
             cc: clang
             all_vectors: true
             cmake_args: >-
-              -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DTAPROOT_VECTORS=all_vectors.h -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
+              -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DTAPROOT_VECTORS=all_vectors.h -DCMAKE_COMPILE_WARNING_AS_ERROR=ON
             tests: 6
 
           - name: Linux, gcc, shared libraries
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DBUILD_SHARED_LIBS=ON
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DBUILD_SHARED_LIBS=ON
             tests: 6
 
           # on Linux, ASan also reports memory leaks (LeakSanitizer)
@@ -87,24 +87,24 @@ jobs:
             os: ubuntu-latest
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON -DWITH_FUZZ=ON
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_FUZZ=ON
             tests: 14 # with the 8 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
             cc: gcc
             valgrind: true
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON
             tests: 6
 
+          # also proves that the wallet needs no other library
           - name: Linux, 32 bit
             os: ubuntu-latest
             cc: gcc
             cflags: -m32
             no_libs: true
             packages: gcc-multilib
-            build_sqlite: true
-            cmake_args: -DWITH_WALLET=ON -DSQLITE3=$PWD/sqlite/libsqlite3.a -DSQLITE3_INCLUDE_DIR=$PWD/sqlite
+            cmake_args: -DWITH_WALLET=ON
             tests: 3
 
           # Finds code that depends on the byte order of the CPU. The programs are
@@ -117,13 +117,13 @@ jobs:
             build_sqlite: true
             ar: s390x-linux-gnu-ar
             cmake_args: >-
-              -DWITH_WALLET=ON -DSQLITE3=$PWD/sqlite/libsqlite3.a -DSQLITE3_INCLUDE_DIR=$PWD/sqlite
+              -DWITH_WALLET=ON -DWITH_SQLITE=ON -DSQLITE3=$PWD/sqlite/libsqlite3.a -DSQLITE3_INCLUDE_DIR=$PWD/sqlite
               -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=s390x
               -DCMAKE_EXE_LINKER_FLAGS=-static
             tests: 3
 
           # tests SHA-256 with the instructions of ARM. macOS has its own workflow, macos.yml
-          - name: Linux, arm64
+          - name: Linux, arm64, without SQLite
             os: ubuntu-24.04-arm
             cc: gcc
             cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
@@ -133,7 +133,7 @@ jobs:
           - name: Windows, MinGW-w64 gcc
             os: windows-latest
             cc: gcc
-            cmake_args: -DWITH_WALLET=ON
+            cmake_args: -DWITH_WALLET=ON -DWITH_SQLITE=ON
             tests: 3
             shell: msys2 {0}
 
@@ -303,7 +303,7 @@ jobs:
           release: "15.1"
           usesh: true
           copyback: false
-          prepare: pkg install -y cmake python3 sqlite3
+          prepare: pkg install -y cmake python3
           run: |
             set -e
             cmake -S . -B build -DWITH_WALLET=ON
@@ -371,7 +371,7 @@ jobs:
       - name: Build
         run: |
           sudo apt-get update
-          sudo apt-get install -y libevent-dev libsqlite3-dev
+          sudo apt-get install -y libevent-dev
           cmake -S . -B build -DWITH_TOOLS=OFF -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_APPS=ON
           cmake --build build -j 4 --target regtest_helper regtest_builder_helper bitcoin-wallet
 
