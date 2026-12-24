@@ -353,23 +353,14 @@ IF(WITH_SHA256_HW)
     ENDIF()
 ENDIF()
 
-# ---- btc_net: P2P and SPV client (experimental) ----
+# ---- btc_net and btc_wallet (experimental) ----
 
 # a subdirectory only gets the compiler options and definitions that are set before
 IF(WITH_NET)
     ADD_SUBDIRECTORY(net)
 ENDIF()
-
-# ---- btc_wallet (experimental) ----
-
 IF(WITH_WALLET)
-    LIBBTC_ADD_LIBRARY(btc_wallet
-        DESCRIPTION "Wallet on top of libbtc (experimental, not for real funds)"
-        REQUIRES "libbtc"
-        HEADERS include/btc/wallet.h
-        SOURCES src/wallet.c
-    )
-    TARGET_LINK_LIBRARIES(btc_wallet PUBLIC btc)
+    ADD_SUBDIRECTORY(wallet)
 ENDIF()
 
 # ---- tools ----
@@ -442,12 +433,6 @@ IF(USE_TESTS)
     IF(TAPROOT_VECTORS)
         GET_FILENAME_COMPONENT(TAPROOT_VECTORS_PATH "${TAPROOT_VECTORS}" ABSOLUTE)
         TARGET_COMPILE_DEFINITIONS(tests PRIVATE TAPROOT_VECTORS_FILE="${TAPROOT_VECTORS_PATH}")
-    ENDIF()
-    IF(WITH_WALLET)
-        LIBBTC_ADD_UNIT_TESTS(tests_wallet btc_wallet
-            test/unittester_wallet.c
-            test/wallet_tests.c
-        )
     ENDIF()
     # for regtest_taproot.py, which needs Bitcoin Core
     ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)

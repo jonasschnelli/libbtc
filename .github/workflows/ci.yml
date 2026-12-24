@@ -227,10 +227,11 @@ jobs:
         run: |
           for std in c99 c11 c17 c2x c++11 c++20; do
             case $std in c++*) language=c++ ;; *) language=c ;; esac
-            for header in include/btc/*.h net/include/btc/*.h; do
+            for header in include/btc/*.h net/include/btc/*.h wallet/include/btc/*.h; do
               echo "$std $header"
               echo "#include <btc/$(basename "$header")>" |
-                gcc -x $language -std=$std -pedantic-errors -Iinclude -Inet/include -fsyntax-only -
+                gcc -x $language -std=$std -pedantic-errors -Iinclude -Inet/include -Iwallet/include \
+                  -fsyntax-only -
             done
           done
 

@@ -27,11 +27,11 @@
 #ifndef __LIBBTC_WALLET_H__
 #define __LIBBTC_WALLET_H__
 
-#include "bip32.h"
-#include "blockchain.h"
-#include "btc.h"
-#include "buffer.h"
-#include "tx.h"
+#include <btc/bip32.h>
+#include <btc/blockchain.h>
+#include <btc/btc.h>
+#include <btc/buffer.h>
+#include <btc/tx.h>
 
 LIBBTC_BEGIN_DECL
 
