@@ -62,6 +62,7 @@ static const uint32_t current_version = 1;
 #define FILE_START_SIZE 8    /* magic and version */
 #define RECORD_SIZE 116      /* hash, height and header */
 #define RECORD_PREV_BLOCK 40 /* position of the hash of the block before */
+#define RECORD_TIMESTAMP 104
 #define RECORDS_PER_READ 512 /* when the file is searched */
 #define HASH_TABLE_SIZE 256  /* a power of 2 */
 #define MEDIAN_TIME_BLOCKS 11
@@ -97,6 +98,7 @@ typedef struct {
     uint32_t bottom_height; /* there is nothing below in memory */
     uint256 start_hash; /* genesis or checkpoint */
     uint32_t start_height;
+    uint32_t start_time;
 
     bool use_file;
     FILE* file;
@@ -182,6 +184,7 @@ static void set_start(headers_db* db, const btc_block_header* header, const uint
     db->tip->index.height = height;
     db->bottom_height = height;
     db->start_height = height;
+    db->start_time = header->timestamp;
     memcpy(db->start_hash, hash, BTC_HASH_LENGTH);
 }
 
@@ -369,8 +372,9 @@ static const char* read_records(headers_db* db)
 }
 
 /* Go back from the header with want_hash to the one at height. A record always comes after the one of its
-   parent, so it is enough to read the file once from the end to the start. Records of forks are skipped */
-static bool find_hash_in_file(FILE* file, long end, uint256 want_hash, uint32_t want_height, uint32_t height, uint256 hash_out)
+   parent, so it is enough to read the file once from the end to the start. Records of forks are skipped.
+   Unless entries is NULL, it gets the headers above height, the one at height + 1 is the first */
+static bool find_hash_in_file(FILE* file, long end, uint256 want_hash, uint32_t want_height, uint32_t height, btc_chain_entry* entries)
 {
     uint8_t* records = btc_malloc(RECORDS_PER_READ * RECORD_SIZE);
     long left = (end - FILE_START_SIZE) / RECORD_SIZE;
@@ -383,16 +387,18 @@ static bool find_hash_in_file(FILE* file, long end, uint256 want_hash, uint32_t 
         for (long i = count - 1; ok && i >= 0 && want_height > height; i--) {
             const uint8_t* record = records + i * RECORD_SIZE;
             if (memcmp(record, want_hash, BTC_HASH_LENGTH) == 0) {
+                if (entries) {
+                    btc_chain_entry* entry = &entries[want_height - height - 1];
+                    memcpy(entry->hash, record, BTC_HASH_LENGTH);
+                    entry->timestamp = read_le32(record + RECORD_TIMESTAMP);
+                }
                 memcpy(want_hash, record + RECORD_PREV_BLOCK, BTC_HASH_LENGTH);
                 want_height--;
             }
         }
     }
     btc_free(records);
-    if (!ok || want_height != height)
-        return false;
-    memcpy(hash_out, want_hash, BTC_HASH_LENGTH);
-    return true;
+    return ok && want_height == height;
 }
 
 /* write everything to the disk, and wait until it is there */
@@ -621,6 +627,17 @@ static const char* headers_db_last_error(void* ctx)
     return db->error;
 }
 
+/* see find_hash_in_file */
+static bool search_file(headers_db* db, uint256 want_hash, uint32_t want_height, uint32_t height, btc_chain_entry* entries)
+{
+    const long end = ftell(db->file);
+    const bool found = end >= 0 && find_hash_in_file(db->file, end, want_hash, want_height, height, entries);
+    /* the next header has to be written at the end again */
+    if (end < 0 || fseek(db->file, end, SEEK_SET) != 0)
+        stop_writing(db);
+    return found;
+}
+
 static bool headers_db_get_hash(void* ctx, uint32_t height, uint256 hash_out)
 {
     headers_db* db = ctx;
@@ -641,14 +658,47 @@ static bool headers_db_get_hash(void* ctx, uint32_t height, uint256 hash_out)
     if (!db->file)
         return false;
 
-    uint256 parent;
-    memcpy(parent, index->header.prev_block, BTC_HASH_LENGTH);
-    const long end = ftell(db->file);
-    const bool found = end >= 0 && find_hash_in_file(db->file, end, parent, index->height - 1, height, hash_out);
-    /* the next header has to be written at the end again */
-    if (end < 0 || fseek(db->file, end, SEEK_SET) != 0)
-        stop_writing(db);
-    return found;
+    memcpy(hash_out, index->header.prev_block, BTC_HASH_LENGTH);
+    return search_file(db, hash_out, index->height - 1, height, NULL);
+}
+
+static btc_chain_entry* headers_db_get_chain(void* ctx, uint32_t height, size_t* count_out)
+{
+    headers_db* db = ctx;
+    const uint32_t tip_height = db->tip->index.height;
+    *count_out = 0;
+    if (height > tip_height || height < db->start_height)
+        return NULL;
+    const size_t count = (size_t)(tip_height - height) + 1;
+    btc_chain_entry* entries = btc_malloc(count * sizeof(*entries));
+
+    /* the start isn't in the file */
+    const uint32_t stop = height == db->start_height ? height + 1 : height;
+    if (stop != height) {
+        memcpy(entries[0].hash, db->start_hash, BTC_HASH_LENGTH);
+        entries[0].timestamp = db->start_time;
+    }
+    const btc_blockindex* index = &db->tip->index;
+    uint256 parent = {0};
+    uint32_t next = tip_height; /* the highest one that is missing, stop is never 0 */
+    for (; index && index->height >= stop; index = index->prev) {
+        memcpy(entries[index->height - height].hash, index->hash, BTC_HASH_LENGTH);
+        entries[index->height - height].timestamp = index->header.timestamp;
+        memcpy(parent, index->header.prev_block, BTC_HASH_LENGTH);
+        next = index->height - 1;
+    }
+    if (next >= stop && (!db->file || !search_file(db, parent, next, stop - 1, &entries[stop - height]))) {
+        btc_free(entries);
+        return NULL;
+    }
+    *count_out = count;
+    return entries;
+}
+
+static uint32_t headers_db_get_start_height(void* ctx)
+{
+    const headers_db* db = ctx;
+    return db->start_height;
 }
 
 const btc_headers_db_interface btc_headers_db_interface_file = {
@@ -665,4 +715,6 @@ const btc_headers_db_interface btc_headers_db_interface_file = {
     headers_db_set_checkpoint_start,
     headers_db_commit,
     headers_db_last_error,
-    headers_db_get_hash};
+    headers_db_get_hash,
+    headers_db_get_chain,
+    headers_db_get_start_height};

@@ -44,6 +44,12 @@ enum btc_headers_db_result {
     BTC_HEADER_POSTPONED, /* its time is too far in the future, or there are too many forks */
 };
 
+/* one block of the chain */
+typedef struct btc_chain_entry_ {
+    uint256 hash;
+    uint32_t timestamp;
+} btc_chain_entry;
+
 /* headers database interface, flexible function pointers in
    order to support multiple backends
 
@@ -102,6 +108,13 @@ typedef struct btc_headers_db_interface_ {
        too old and only in memory: without a file, the database forgets old headers. Reads the file from the
        end, so call it for single blocks and not in a loop */
     bool (*get_hash)(void* db, uint32_t height, uint256 hash_out);
+
+    /* get all blocks of the chain from a height up to the tip, in this order. The list has to be freed with
+       btc_free. Returns NULL (and the count 0) in the same cases as get_hash. Reads the file only once */
+    btc_chain_entry* (*get_chain)(void* db, uint32_t height, size_t* count_out);
+
+    /* the height of the first block that the database knows: 0, or the one of the checkpoint */
+    uint32_t (*get_start_height)(void* db);
 } btc_headers_db_interface;
 
 LIBBTC_END_DECL

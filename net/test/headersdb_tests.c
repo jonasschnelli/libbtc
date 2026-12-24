@@ -42,7 +42,7 @@ static const char* const mainnet_headers[] = {
 
 /* headers[0] is the genesis block of regtest, headers[i] is at height i */
 #define TEST_HEADERS 400
-static btc_block_header headers[TEST_HEADERS];
+static btc_block_header headers[TEST_HEADERS + 1]; /* the last one is only for forks */
 static uint256 hashes[TEST_HEADERS];
 
 static void make_headers(void)
@@ -571,6 +571,23 @@ static int wrong_hashes(void* db, int count, const uint256* expected)
     return wrong;
 }
 
+/* get_chain from every height, there are count blocks including the first one */
+static int wrong_chains(void* db, uint32_t count, const uint256* expected)
+{
+    int wrong = 0;
+    for (uint32_t start = 0; start < count; start++) {
+        size_t len;
+        btc_chain_entry* chain = hdb->get_chain(db, start, &len);
+        wrong += !chain || len != count - start;
+        for (size_t i = 0; chain && i < len; i++) /* forks have the same times */
+            wrong += memcmp(chain[i].hash, expected[start + i], BTC_HASH_LENGTH) != 0 || chain[i].timestamp != headers[start + i].timestamp;
+        btc_free(chain);
+    }
+    size_t len = 1;
+    wrong += hdb->get_chain(db, count, &len) != NULL || len != 0;
+    return wrong;
+}
+
 void test_headersdb_get_hash(void)
 {
     static uint256 fork_hashes[TEST_HEADERS + 1];
@@ -592,6 +609,8 @@ void test_headersdb_get_hash(void)
         }
     }
     u_assert_int_eq(wrong_hashes(db, TEST_HEADERS, hashes), 0);
+    u_assert_int_eq(wrong_chains(db, TEST_HEADERS, hashes), 0);
+    u_assert_int_eq(hdb->get_start_height(db), 0);
     u_assert_int_eq(hdb->get_hash(db, TEST_HEADERS, hash), false);
     u_assert_int_eq(hdb->get_hash(db, UINT32_MAX, hash), false);
 
@@ -599,6 +618,8 @@ void test_headersdb_get_hash(void)
     test_next_header(&fork[TEST_HEADERS - 1], 1000, &fork[TEST_HEADERS], fork_hashes[TEST_HEADERS]);
     u_assert_int_eq(connect_hdr(db, &fork[TEST_HEADERS]), BTC_HEADER_CONNECTED);
     u_assert_int_eq(wrong_hashes(db, TEST_HEADERS + 1, fork_hashes), 0);
+    memcpy(&headers[TEST_HEADERS], &fork[TEST_HEADERS], sizeof(fork[0]));
+    u_assert_int_eq(wrong_chains(db, TEST_HEADERS + 1, fork_hashes), 0);
     u_assert_int_eq(hdb->commit(db), true);
     hdb->free(db);
     db = hdb->init(&btc_chainparams_regtest, false);
@@ -607,8 +628,20 @@ void test_headersdb_get_hash(void)
     hdb->free(db);
     unlink(test_path);
 
+    /* a new database only contains the genesis block */
+    db = hdb->init(&btc_chainparams_regtest, true);
+    u_assert_int_eq(wrong_chains(db, 1, hashes), 0);
+    hdb->free(db);
+
     /* only in memory, old ones are gone */
+    size_t len;
     db = new_db_with_headers(TEST_HEADERS - 1, true);
+    btc_chain_entry* chain = hdb->get_chain(db, TEST_HEADERS - 144, &len);
+    u_assert_int_eq(chain != NULL && len == 144, true);
+    u_assert_mem_eq(chain[0].hash, hashes[TEST_HEADERS - 144], sizeof(hash));
+    btc_free(chain);
+    u_assert_int_eq(hdb->get_chain(db, 1, &len) == NULL && len == 0, true);
+    u_assert_int_eq(hdb->get_chain(db, 0, &len) == NULL && len == 0, true);
     u_assert_int_eq(hdb->get_hash(db, TEST_HEADERS - 144, hash), true);
     u_assert_mem_eq(hash, hashes[TEST_HEADERS - 144], sizeof(hash));
     u_assert_int_eq(hdb->get_hash(db, 1, hash), false);
@@ -622,6 +655,12 @@ void test_headersdb_get_hash(void)
     u_assert_int_eq(hdb->get_hash(db, start->height, hash), true);
     u_assert_mem_eq(hash, hdb->getchaintip(db)->hash, sizeof(hash));
     u_assert_int_eq(hdb->get_hash(db, start->height - 1, hash), false);
+    u_assert_int_eq(hdb->get_start_height(db), start->height);
+    u_assert_int_eq(hdb->get_chain(db, start->height - 1, &len) == NULL, true);
+    chain = hdb->get_chain(db, start->height, &len);
+    u_assert_int_eq(chain != NULL && len == 1 && chain[0].timestamp == start->timestamp, true);
+    u_assert_mem_eq(chain[0].hash, hdb->getchaintip(db)->hash, sizeof(hash));
+    btc_free(chain);
     u_assert_int_eq(hdb->get_hash(db, 0, hash), false);
     hdb->free(db);
 }
