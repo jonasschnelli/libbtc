@@ -24,8 +24,6 @@
 
 */
 
-#include "libbtc-config.h"
-
 #include "bitcointool_help.h"
 
 #include <btc/address.h>

@@ -13,7 +13,6 @@ cmake_install.cmake
 install_manifest.txt
 /Makefile
 libbtc.pc
-libbtc-config.h
 
 # binaries
 tests
@@ -28,7 +27,6 @@ tests_wallet
 bitcointool
 bitcoin-send-tx
 bitcoin-spv
-bitcoin-txref
 livetest
 livetest-data/
 bench_btc

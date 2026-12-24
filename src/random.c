@@ -29,9 +29,6 @@
 #define _DEFAULT_SOURCE 1
 
 #include <btc/random.h>
-#ifdef HAVE_CONFIG_H
-#include "libbtc-config.h"
-#endif
 
 #include <btc/memory.h>
 

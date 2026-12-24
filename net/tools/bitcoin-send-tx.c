@@ -24,8 +24,6 @@
 
 */
 
-#include "libbtc-config.h"
-
 #include <btc/chainparams.h>
 #include <btc/ecc.h>
 #include <btc/net.h>

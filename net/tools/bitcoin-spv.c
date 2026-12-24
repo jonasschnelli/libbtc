@@ -24,8 +24,6 @@
 
 */
 
-#include "libbtc-config.h"
-
 #include <getopt.h>
 #include <inttypes.h>
 #include <stdbool.h>
