@@ -1892,6 +1892,17 @@ void test_tx_weight(void)
             btc_tx_serialize(without, tx, false);
             u_assert_int_eq(btc_tx_get_weight(tx) == 3 * without->len + with->len, true);
             u_assert_int_eq(btc_tx_get_vsize(tx) == (3 * without->len + with->len + 3) / 4, true);
+
+            /* the size is known before the transaction is serialized, so the buffer never has to grow */
+            char* tx_hex;
+            alloc_count_start();
+            btc_tx_hash(tx, hash);
+            btc_tx_witness_hash(tx, hash);
+            u_assert_int_eq(btc_tx_to_hex(tx, &tx_hex), BTC_OK);
+            btc_free(tx_hex);
+            alloc_count_stop();
+            u_assert_int_eq(alloc_count_in_use(), 0);
+            u_assert_int_eq(alloc_count_requests(), 3 * 2 + 1);
             btc_tx_free(tx);
         }
     }

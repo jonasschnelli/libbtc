@@ -373,25 +373,6 @@ void btc_tx_serialize(cstring* s, const btc_tx* tx, bool allow_witness)
     ser_u32(s, tx->locktime);
 }
 
-static void hash_tx(const btc_tx* tx, bool allow_witness, uint256 hash_out)
-{
-    cstring* txser = cstr_new_sz(1024);
-    btc_tx_serialize(txser, tx, allow_witness);
-
-    btc_hash((const uint8_t*)txser->str, txser->len, hash_out);
-    cstr_free(txser, true);
-}
-
-void btc_tx_hash(const btc_tx* tx, uint256 hashout)
-{
-    hash_tx(tx, false, hashout);
-}
-
-void btc_tx_witness_hash(const btc_tx* tx, uint256 hash_out)
-{
-    hash_tx(tx, true, hash_out);
-}
-
 /* the size of a CompactSize, see ser_varlen */
 static size_t varlen_size(size_t len)
 {
@@ -405,7 +386,8 @@ static size_t varstr_size(const cstring* s)
     return varlen_size(len) + len;
 }
 
-size_t btc_tx_get_weight(const btc_tx* tx)
+/* the size without the witnesses. witness_out: what btc_tx_serialize adds for them */
+static size_t get_sizes(const btc_tx* tx, size_t* witness_out)
 {
     const size_t inputs = tx->vin ? tx->vin->len : 0, outputs = tx->vout ? tx->vout->len : 0;
     size_t base = 4 + varlen_size(inputs) + varlen_size(outputs) + 4; /* version and lock time */
@@ -429,6 +411,41 @@ size_t btc_tx_get_weight(const btc_tx* tx)
                 witness += varstr_size(vector_idx(stack, j));
         }
     }
+    *witness_out = witness;
+    return base;
+}
+
+/* serializes into a new string, which gets the right size at once */
+static cstring* serialize_new(const btc_tx* tx, bool allow_witness)
+{
+    size_t witness;
+    const size_t base = get_sizes(tx, &witness);
+    cstring* data = cstr_new_sz(base + (allow_witness ? witness : 0));
+    btc_tx_serialize(data, tx, allow_witness);
+    return data;
+}
+
+static void hash_tx(const btc_tx* tx, bool allow_witness, uint256 hash_out)
+{
+    cstring* txser = serialize_new(tx, allow_witness);
+    btc_hash((const uint8_t*)txser->str, txser->len, hash_out);
+    cstr_free(txser, true);
+}
+
+void btc_tx_hash(const btc_tx* tx, uint256 hashout)
+{
+    hash_tx(tx, false, hashout);
+}
+
+void btc_tx_witness_hash(const btc_tx* tx, uint256 hash_out)
+{
+    hash_tx(tx, true, hash_out);
+}
+
+size_t btc_tx_get_weight(const btc_tx* tx)
+{
+    size_t witness;
+    const size_t base = get_sizes(tx, &witness);
     return 4 * base + witness;
 }
 
@@ -471,8 +488,7 @@ btc_error btc_tx_to_hex(const btc_tx* tx, char** hex_out)
     if (!tx)
         return BTC_ERR_INVALID_ARGUMENT;
 
-    cstring* data = cstr_new_sz(1024);
-    btc_tx_serialize(data, tx, true);
+    cstring* data = serialize_new(tx, true);
     *hex_out = btc_malloc(data->len * 2 + 1);
     utils_bin_to_hex((const unsigned char*)data->str, data->len, *hex_out);
     cstr_free(data, true);
