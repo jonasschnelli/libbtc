@@ -74,7 +74,7 @@ class Tests:
         # the same key in both. There is no command that prints it, because nobody should need that
         self.wallet("create")
         db = sqlite3.connect(os.path.join(self.directory, "wallet-regtest.db"))
-        master = db.execute("SELECT master FROM secrets").fetchone()[0]
+        master = db.execute("SELECT value FROM secrets").fetchone()[0]
         db.close()
         rpc("createwallet", "same", False, True)
         descriptor = "wpkh(%s/84h/1h/0h/0/*)" % master

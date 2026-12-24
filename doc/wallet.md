@@ -1,6 +1,6 @@
 # The wallet
 
-`libbtc_wallet` receives bitcoins and stores them in a file. **It is experimental, so don't use it for real funds. It can't spend anything yet, and it stores the master key in plain text.**
+`libbtc_wallet` receives bitcoins and stores them in a file. **It is experimental, so don't use it for real funds. It can't spend anything yet.**
 
 It has one master key and only one type of address, P2WPKH (`bc1q...`). An application gives it complete blocks, and the wallet keeps the transactions that belong to its keys. It has no networking of its own. [wallet.h](../wallet/include/btc/wallet.h) describes every function.
 
@@ -56,6 +56,26 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 * `btc_wallet_get_new_address` returns the next address. The new index is on the disk before the application gets the address, so no address is given out twice, even after a power failure.
 * The wallet also watches the next 100 keys (`BTC_WALLET_LOOKUP_WINDOW`). It finds payments to addresses that an old backup of the file doesn't know yet, and then doesn't give them out again. These keys are derived when the file is opened, and not stored.
 
+## The password
+
+A password encrypts the master key. It is optional, because a lost password means lost bitcoins, and **nobody can restore it**. Without a password, the master key is in the file as plain text.
+
+* **Only the private key needs the password** (`btc_wallet_get_master_key`). Addresses, blocks and the balance work without it, because the file also contains the public key of the account `m/84h/0h/0h`.
+* **Only the master key is encrypted.** Somebody who gets a copy of the file can't spend anything, but sees all addresses and payments, also the future ones.
+* **A weak password can be guessed.** [scrypt](https://www.rfc-editor.org/rfc/rfc7914) makes each attempt expensive: it needs 128 MB of memory and about 0.1 seconds. That doesn't help if the password is a common word.
+* **Only printable ASCII characters are allowed.** The same letter with an accent can be stored in different ways, so a password that is typed on another computer could be a different one.
+* **A changed file is noticed** when the password is used: the wallet derives the account again and compares it. Otherwise, somebody who can write to the file could replace the public key, and get all payments to new addresses. Without a password, this is checked whenever the file is opened.
+* The password can't be changed, and an existing wallet can't be encrypted later. Create a new wallet for this.
+
+An encrypted key can also be decrypted without libbtc, with any library that has these two functions. The columns are those of the table `secrets`:
+
+```
+key    = scrypt(password, salt, N = scrypt_n, r = scrypt_r, p = scrypt_p, 32 bytes)
+"xprv..." = ChaCha20-Poly1305 decrypt(key, nonce = 12 zero bytes, additional data = type, value)
+```
+
+The last 16 bytes of `value` are the tag. The nonce is always zero, because each key is only used once: every file has its own random salt.
+
 ## Blocks
 
 `btc_wallet_add_block` expects the blocks in the right order, without gaps. The wallet compares the hash of the previous block, but it doesn't check the proof of work or the merkle root. The network client does that.
@@ -72,22 +92,22 @@ It is a [SQLite](https://sqlite.org) database, so its content can be seen with t
 
 | Table | Content |
 |---|---|
-| `meta` | The genesis block of the network, the time of the creation, the index of the next address |
-| `secrets` | The master key (`xprv...`). Triggers refuse to change or delete it |
+| `meta` | The genesis block of the network, the time of the creation, the public key of the account (`xpub...`), the index of the next address |
+| `secrets` | The master key (`xprv...`), encrypted if there is a password. Triggers refuse to change or delete it |
 | `blocks` | Height, hash and time of the last blocks |
 | `txs` | The transactions of the wallet, with their block |
 | `outputs` | The outputs that belong to the wallet, and what has spent them |
 
 Only the master key is irreplaceable. The rest can be found again in the blocks.
 
-* **Who can read it:** only the user who has created it (mode 0600). Windows uses the permissions of the directory. **The key isn't encrypted**, so a copy of the file, for example in a backup, is enough to spend the coins.
+* **Who can read it:** only the user who has created it (mode 0600). Windows uses the permissions of the directory. Without a password, a copy of the file, for example in a backup, is enough to spend the coins.
 * **Crashes:** a block is stored completely or not at all. The wallet waits until the data is really on the disk (`synchronous=EXTRA`, `fullfsync`). Blocks without a transaction for the wallet are written together every few seconds. After a crash, they are downloaded again.
 * **One program at a time:** the file is locked while it is open.
-* **When it is opened,** the whole file is checked for damage. A file of another network, or of a newer version of libbtc, is refused.
-* **Backup:** close the wallet, then copy the file. A `wallet.db-journal` next to it belongs to a crash. Don't delete it, the wallet needs it to repair the file.
+* **When it is opened,** the whole file is checked for damage. A file of another network, or of a different version of the format, is refused.
+* **Backup:** close the wallet, then copy the file. An encrypted copy is useless without the password. A `wallet.db-journal` next to it belongs to a crash. Don't delete it, the wallet needs it to repair the file.
 
 ## How it was checked
 
-The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They also open damaged files and copies from the middle of a transaction. Of 18 deliberate mistakes in a copy of the code, the tests found all.
+The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They also open damaged files and copies from the middle of a transaction. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
 
 `apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key.

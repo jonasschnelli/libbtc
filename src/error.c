@@ -52,6 +52,10 @@ const char* btc_error_to_str(btc_error error)
         return "the file is used by another program";
     case BTC_ERR_NEWER_VERSION:
         return "this was written by a newer version";
+    case BTC_ERR_INVALID_PASSWORD:
+        return "a password can only have printable ASCII characters";
+    case BTC_ERR_WRONG_PASSWORD:
+        return "wrong password";
     }
     return "unknown error";
 }

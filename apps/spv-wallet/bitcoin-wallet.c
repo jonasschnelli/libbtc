@@ -217,7 +217,7 @@ static int find_command(const char* name)
 static bool run_command(int command, const char* wallet_file, const sync_options* options)
 {
     btc_wallet* wallet;
-    btc_error error = command == COMMAND_CREATE ? btc_wallet_create(wallet_file, options->chain, &wallet) :
+    btc_error error = command == COMMAND_CREATE ? btc_wallet_create(wallet_file, options->chain, NULL, &wallet) :
                                                   btc_wallet_open(wallet_file, options->chain, &wallet);
     if (error) {
         fprintf(stderr, "Error: %s: %s\n", wallet_file, btc_error_to_str(error));

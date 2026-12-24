@@ -12,7 +12,7 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 |---|---|---|
 | `libbtc`, the core | Stable, but the API still changes between versions | none ([libsecp256k1](https://github.com/bitcoin-core/secp256k1) is included as a git subtree) |
 | `libbtc_net`, P2P and SPV client | **Experimental.** It checks the proof of work and the transactions of every block. [What is missing](SECURITY_REVIEW.md#08-the-network-client) | [libevent](https://github.com/libevent/libevent) |
-| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive, and stores the master key unencrypted. See [doc/wallet.md](doc/wallet.md) | [SQLite](https://sqlite.org) |
+| `libbtc_wallet` | **Experimental, not for real funds.** It can only receive. The master key can be encrypted with a password. See [doc/wallet.md](doc/wallet.md) | [SQLite](https://sqlite.org) |
 | `bitcoin-wallet`, an app | **Experimental, not for real funds.** Receives bitcoins, and finds them in the blocks of the P2P network. See [doc/wallet.md](doc/wallet.md) | libevent, SQLite |
 | `bitcointool` and other tools | Examples | |
 

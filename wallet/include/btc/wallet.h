@@ -12,14 +12,16 @@
 
    btc_wallet* wallet;
    char address[BTC_ADDRESS_MAX_SIZE];
-   btc_error error = btc_wallet_create("wallet.db", &btc_chainparams_main, &wallet);
+   btc_error error = btc_wallet_create("wallet.db", &btc_chainparams_main, password, &wallet);
    if (!error)
        error = btc_wallet_get_new_address(wallet, address, sizeof(address));
    ... btc_wallet_add_block(wallet, height, &header, txs) ...
    btc_wallet_close(wallet);
 
-   THE MASTER KEY IS STORED IN PLAIN TEXT. Everybody who can read the file can spend the bitcoins. Only the user
-   who has created the file has access to it (mode 0600, not on Windows), but it isn't encrypted.
+   A password encrypts the master key, and only the key: the addresses, the transactions and the balance stay readable.
+   Everything works without the password, except for btc_wallet_get_master_key. WITHOUT A PASSWORD, THE MASTER KEY IS
+   STORED IN PLAIN TEXT. Then everybody who can read the file can spend the bitcoins. Only the user who has created the
+   file has access to it (mode 0600, not on Windows). A LOST PASSWORD CAN'T BE RESTORED.
 
    Only one program can use a file at a time. A wallet object must not be used by several threads at once. */
 
@@ -53,14 +55,16 @@ typedef struct btc_wallet_ btc_wallet;
 
 /* If one of these functions fails, wallet_out is NULL. Every wallet has to be closed. */
 
-//! create a wallet with a new random master key. The file must not exist: BTC_ERR_FILE_EXISTS
-LIBBTC_API btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, btc_wallet** wallet_out);
+//! Create a wallet with a new random master key. The file must not exist: BTC_ERR_FILE_EXISTS. password: NULL or an empty
+//! text for a wallet that isn't encrypted. Only printable ASCII characters are allowed: BTC_ERR_INVALID_PASSWORD.
+//! It can't be changed later. A password needs 128 MB of memory for a moment
+LIBBTC_API btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out);
 
 //! The same with an existing master key, which needs its private key: BTC_ERR_NO_KEY. birthday is the time when it was
 //! created, as seconds since 1970. No earlier block is searched for its transactions. 0 if it isn't known
-LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, btc_wallet** wallet_out);
+LIBBTC_API btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out);
 
-//! open an existing wallet
+//! open an existing wallet, without its password
 //! - BTC_ERR_FILE: the file doesn't exist or can't be used
 //! - BTC_ERR_FILE_IN_USE: another program has opened it
 //! - BTC_ERR_INVALID_DATA: it isn't a wallet, or it is damaged
@@ -73,6 +77,18 @@ LIBBTC_API btc_error btc_wallet_close(btc_wallet* wallet);
 //! Write the last blocks to the disk. The wallet does it itself when it closes, for each new address, for each block
 //! with a transaction for it, and after a few seconds
 LIBBTC_API btc_error btc_wallet_flush(btc_wallet* wallet);
+
+//! does btc_wallet_get_master_key need a password?
+LIBBTC_API bool btc_wallet_is_encrypted(const btc_wallet* wallet);
+
+//! The master key with its private key, for example to test the password. Erase it with btc_mem_zero after use.
+//! password is ignored if the wallet isn't encrypted. Otherwise, this needs 128 MB of memory and some time on purpose
+//! - BTC_ERR_WRONG_PASSWORD: also if it is NULL, or if the encrypted key is damaged
+//! - BTC_ERR_INVALID_DATA: the addresses of the wallet don't belong to this key. DON'T USE THEM, somebody has changed
+//!   the file
+//!
+//! After an error, master_out only contains zeros
+LIBBTC_API btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, btc_hdnode* master_out);
 
 /* =================================== */
 /* ADDRESSES */

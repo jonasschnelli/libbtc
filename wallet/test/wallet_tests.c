@@ -16,6 +16,7 @@
 #include <sqlite3.h>
 
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/script.h>
 #include <btc/utils.h>
 
@@ -24,6 +25,9 @@
 
 #define WALLET_FILE "wallet_tests.db"
 #define COPY_FILE "wallet_tests_copy.db"
+#define PASSWORD "correct horse ~!"
+#define OTHER_XPRV "xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"
+#define OTHER_XPUB "xpub661MyMwAqRbcFtXgS5sYJABqqG9YLmC4Q1Rdap9gSE8NqtwybGhePY2gZ29ESFjqJoCu1Rupje8YtGqsefD265TMg7usUDFdp6W1EGMcet8"
 
 static const uint64_t BIRTHDAY = 1700000000;
 static const int64_t COIN = 100000000;
@@ -50,17 +54,22 @@ static void get_master(btc_hdnode* master_out)
     (void)ok;
 }
 
-/* always the same keys, in a new file */
-static btc_wallet* create_wallet(void)
+/* always the same keys, in a new file. password can be NULL */
+static btc_wallet* create_wallet_with_password(const char* password)
 {
     btc_hdnode master;
     btc_wallet* wallet = NULL;
     remove_files();
     get_master(&master);
-    const btc_error error = btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, BIRTHDAY, &wallet);
+    const btc_error error = btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, BIRTHDAY, password, &wallet);
     assert(!error && wallet);
     (void)error;
     return wallet;
+}
+
+static btc_wallet* create_wallet(void)
+{
+    return create_wallet_with_password(NULL);
 }
 
 /* false if it fails */
@@ -267,7 +276,7 @@ void test_wallet_create(void)
 
     /* every wallet has its own key */
     const uint32_t now = (uint32_t)time(NULL);
-    u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, NULL, &wallet), BTC_OK);
     u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
     u_assert_mem_eq(address, "bc1q", 4);
     u_assert_int_eq(btc_wallet_get_scan_start_time(wallet) >= now - 7200, true);
@@ -278,34 +287,34 @@ void test_wallet_create(void)
 
     /* an existing file is never changed */
     btc_wallet* second = wallet;
-    u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, &second), BTC_ERR_FILE_EXISTS);
+    u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, NULL, &second), BTC_ERR_FILE_EXISTS);
     u_assert_int_eq(second == NULL, true);
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
 
-    u_assert_int_eq(btc_wallet_create(COPY_FILE, &btc_chainparams_main, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_create(COPY_FILE, &btc_chainparams_main, NULL, &wallet), BTC_OK);
     u_assert_int_eq(btc_wallet_get_new_address(wallet, address2, sizeof(address2)), BTC_OK);
     u_assert_int_eq(strcmp(address, address2) != 0, true);
     btc_wallet_close(wallet);
 
-    u_assert_int_eq(btc_wallet_create("no/such/directory/wallet.db", &btc_chainparams_main, &wallet), BTC_ERR_FILE);
+    u_assert_int_eq(btc_wallet_create("no/such/directory/wallet.db", &btc_chainparams_main, NULL, &wallet), BTC_ERR_FILE);
 
     /* a key without its private part, nothing is left behind */
     btc_hdnode master;
     get_master(&master);
     btc_mem_zero(master.private_key, sizeof(master.private_key));
     remove_files();
-    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, &wallet), BTC_ERR_NO_KEY);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, NULL, &wallet), BTC_ERR_NO_KEY);
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
 
     /* a number that is too large for a key. The file was already created */
     memset(master.private_key, 0xff, sizeof(master.private_key));
-    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, &wallet), BTC_ERR_INVALID_KEY);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, NULL, &wallet), BTC_ERR_INVALID_KEY);
     u_assert_int_eq(wallet == NULL, true);
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
 
     /* the start of the scan can't be negative */
     get_master(&master);
-    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 7199, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 7199, NULL, &wallet), BTC_OK);
     u_assert_uint32_eq(btc_wallet_get_scan_start_time(wallet), 0);
     btc_wallet_close(wallet);
     remove_files();
@@ -354,6 +363,204 @@ void test_wallet_file_mode(void)
 #endif
 }
 
+/* does a file contain these bytes? */
+static bool file_contains(const char* path, const void* data, size_t len)
+{
+    static uint8_t content[1 << 18];
+    FILE* file = fopen(path, "rb");
+    assert(file);
+    const size_t size = fread(content, 1, sizeof(content), file);
+    assert(size > 0 && size < sizeof(content));
+    fclose(file);
+    for (size_t i = 0; i + len <= size; i++) {
+        if (memcmp(content + i, data, len) == 0)
+            return true;
+    }
+    return false;
+}
+
+static bool is_zero(const void* data, size_t len)
+{
+    for (size_t i = 0; i < len; i++) {
+        if (((const uint8_t*)data)[i] != 0)
+            return false;
+    }
+    return true;
+}
+
+void test_wallet_password(void)
+{
+    btc_hdnode master, key;
+    btc_wallet* wallet;
+    char expected[BTC_ADDRESS_MAX_SIZE], address[BTC_ADDRESS_MAX_SIZE], text[128];
+    get_master(&master);
+
+    /* without a password */
+    wallet = create_wallet_with_password("");
+    u_assert_int_eq(btc_wallet_is_encrypted(wallet), false);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, expected, sizeof(expected)), BTC_OK);
+    u_assert_int_eq(btc_wallet_get_master_key(wallet, NULL, &key), BTC_OK);
+    u_assert_mem_eq(&key, &master, sizeof(key));
+    u_assert_int_eq(btc_wallet_get_master_key(wallet, "ignored", &key), BTC_OK);
+    btc_wallet_close(wallet);
+    btc_hdnode_serialize_private(&master, &btc_chainparams_main, text, sizeof(text));
+    u_assert_int_eq(file_contains(WALLET_FILE, text, strlen(text)), true);
+
+    /* The same key with a password. Everything else works without it */
+    wallet = create_wallet_with_password(PASSWORD);
+    u_assert_int_eq(btc_wallet_is_encrypted(wallet), true);
+    u_assert_int_eq(reopen(&wallet), true);
+    u_assert_int_eq(btc_wallet_is_encrypted(wallet), true);
+    u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
+    u_assert_str_eq(address, expected);
+    test_block* block = new_block(NULL);
+    pay_to_key(add_tx(block), 0, COIN);
+    add_foreign_input(vector_idx(block->txs, 1));
+    u_assert_int_eq(add_block(wallet, 0, block), BTC_OK);
+    u_assert_int_eq(available(wallet) == COIN, true);
+    free_block(block);
+
+    alloc_count_start();
+    const btc_error error = btc_wallet_get_master_key(wallet, PASSWORD, &key);
+    alloc_count_stop();
+    u_assert_int_eq(error, BTC_OK);
+    u_assert_int_eq((int)alloc_count_in_use(), 0);
+    u_assert_mem_eq(&key, &master, sizeof(key));
+
+    static const char* const wrong[] = {NULL, "", "correct horse ~", "correct horse ~!!", "Correct horse ~!"};
+    for (size_t i = 0; i < sizeof(wrong) / sizeof(wrong[0]); i++) {
+        memset(&key, 0xaa, sizeof(key));
+        u_assert_int_eq(btc_wallet_get_master_key(wallet, wrong[i], &key), BTC_ERR_WRONG_PASSWORD);
+        u_assert_int_eq(is_zero(&key, sizeof(key)), true);
+    }
+
+    /* neither the key nor the password is in the file, or in the journal */
+    test_block* next = new_block(NULL);
+    btc_wallet_forget_blocks(wallet);
+    u_assert_int_eq(add_block(wallet, 5, next), BTC_OK);
+    free_block(next);
+    u_assert_int_eq(copy_file(WALLET_FILE "-journal", COPY_FILE), true);
+    btc_wallet_close(wallet);
+    static const char* const files[] = {WALLET_FILE, COPY_FILE};
+    for (size_t i = 0; i < 2; i++) {
+        u_assert_int_eq(file_contains(files[i], text, 20), false);
+        u_assert_int_eq(file_contains(files[i], text + strlen(text) - 20, 20), false);
+        u_assert_int_eq(file_contains(files[i], master.private_key, 16), false);
+        u_assert_int_eq(file_contains(files[i], master.chain_code, 16), false);
+        u_assert_int_eq(file_contains(files[i], PASSWORD, strlen(PASSWORD)), false);
+    }
+    u_assert_int_eq(file_contains(WALLET_FILE, "xpub", 4), true); /* the search works */
+    remove_files();
+}
+
+/* what isn't allowed as a password leaves no file behind */
+void test_wallet_invalid_password(void)
+{
+    static const char* const invalid[] = {"p\xc3\xa4ssword", "pass\tword", "password\n", "\x7f", "\x1f", "\xff"};
+    btc_hdnode master;
+    btc_wallet* wallet;
+    remove_files();
+    get_master(&master);
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        wallet = (btc_wallet*)&wallet;
+        u_assert_int_eq(btc_wallet_create(WALLET_FILE, &btc_chainparams_main, invalid[i], &wallet), BTC_ERR_INVALID_PASSWORD);
+        u_assert_int_eq(wallet == NULL, true);
+        u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, invalid[i], &wallet), BTC_ERR_INVALID_PASSWORD);
+        u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+    }
+}
+
+static void no_random_init(void)
+{
+}
+
+static bool no_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
+{
+    (void)buf;
+    (void)len;
+    (void)update_seed;
+    return false;
+}
+
+/* every file has its own salt */
+void test_wallet_salt(void)
+{
+    btc_hdnode master;
+    btc_wallet* wallet;
+    get_master(&master);
+    btc_wallet_close(create_wallet_with_password(PASSWORD));
+    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, &master, BIRTHDAY, PASSWORD, &wallet), BTC_OK);
+    btc_wallet_close(wallet);
+
+    /* fails if the salts or the encrypted keys are the same */
+    u_assert_int_eq(change_file("ATTACH '" COPY_FILE "' AS copy; CREATE TEMP TABLE same (n CHECK (n = 0));"
+                                "INSERT INTO same SELECT count(*) FROM main.secrets a, copy.secrets b WHERE a.salt = b.salt OR a.value = b.value;"
+                                "INSERT INTO same SELECT count(*) - 1 FROM main.secrets a, copy.secrets b WHERE a.scrypt_n = b.scrypt_n AND length(a.salt) = 16"),
+                    true);
+    remove_files();
+
+    const btc_rnd_mapper mapper = {no_random_init, no_random_bytes};
+    btc_rnd_set_mapper(mapper);
+    const btc_error error = btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_main, &master, 0, PASSWORD, &wallet);
+    btc_rnd_set_mapper_default();
+    u_assert_int_eq(error, BTC_ERR_RANDOM);
+    u_assert_int_eq(wallet == NULL, true);
+    u_assert_int_eq(open_error(&btc_chainparams_main), BTC_ERR_FILE);
+}
+
+/* a damaged or changed file with a password */
+void test_wallet_damaged_secret(void)
+{
+    static const struct {
+        const char* sql;
+        btc_error open_error;
+        btc_error key_error;
+    } tests[] = {
+        {"UPDATE secrets SET value = zeroblob(127)", BTC_OK, BTC_ERR_WRONG_PASSWORD},
+        {"UPDATE secrets SET value = x'00'", BTC_OK, BTC_ERR_WRONG_PASSWORD},
+        {"UPDATE secrets SET salt = zeroblob(16)", BTC_OK, BTC_ERR_WRONG_PASSWORD},
+        {"UPDATE secrets SET scrypt_n = 16", BTC_OK, BTC_ERR_WRONG_PASSWORD},
+        {"UPDATE secrets SET scrypt_n = 131071", BTC_OK, BTC_ERR_INVALID_DATA},
+        {"UPDATE secrets SET scrypt_p = 0", BTC_OK, BTC_ERR_INVALID_DATA},
+        {"UPDATE secrets SET scrypt_n = 2097152", BTC_ERR_INVALID_DATA, BTC_OK}, /* 2 GB */
+        {"UPDATE secrets SET scrypt_n = 'many'", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_r = 65", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_r = NULL", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_p = 17", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_p = 'many'", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET scrypt_p = -1", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET salt = zeroblob(15)", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET salt = zeroblob(17)", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET salt = ''", BTC_ERR_INVALID_DATA, BTC_OK},
+        {"UPDATE secrets SET salt = NULL", BTC_ERR_INVALID_DATA, BTC_OK}, /* then the value has to be readable */
+        {"UPDATE secrets SET type = 'words'", BTC_ERR_NEWER_VERSION, BTC_OK},
+        /* a private key would be readable */
+        {"UPDATE meta SET value = '" OTHER_XPRV "' WHERE key = 'account'", BTC_ERR_INVALID_DATA, BTC_OK},
+        /* Somebody wants to get the payments. It is noticed as soon as there is a password */
+        {"UPDATE meta SET value = '" OTHER_XPUB "' WHERE key = 'account'", BTC_OK, BTC_ERR_INVALID_DATA},
+    };
+    btc_wallet_close(create_wallet_with_password(PASSWORD));
+    u_assert_int_eq(copy_file(WALLET_FILE, COPY_FILE), true);
+    for (size_t i = 0; i < sizeof(tests) / sizeof(tests[0]); i++) {
+        btc_wallet* wallet;
+        btc_hdnode key;
+        u_assert_int_eq(copy_file(COPY_FILE, WALLET_FILE), true);
+        if (strncmp(tests[i].sql, "UPDATE secrets", 14) == 0)
+            u_assert_int_eq(change_file(tests[i].sql), false); /* a trigger prevents it */
+        u_assert_int_eq(change_file("DROP TRIGGER secrets_update"), true);
+        u_assert_int_eq(change_file(tests[i].sql), true);
+        const btc_error error = btc_wallet_open(WALLET_FILE, &btc_chainparams_main, &wallet);
+        const btc_error key_error = error ? BTC_OK : btc_wallet_get_master_key(wallet, PASSWORD, &key);
+        if (error != tests[i].open_error || key_error != tests[i].key_error)
+            printf("%s\n", tests[i].sql);
+        u_assert_int_eq(error, tests[i].open_error);
+        u_assert_int_eq(key_error, tests[i].key_error);
+        u_assert_int_eq(error || is_zero(&key, sizeof(key)), true);
+        btc_wallet_close(wallet);
+    }
+    remove_files();
+}
+
 void test_wallet_locked(void)
 {
     btc_wallet* wallet = create_wallet();
@@ -371,7 +578,8 @@ void test_wallet_damaged_file(void)
     } tests[] = {
         {"PRAGMA application_id = 0", BTC_ERR_INVALID_DATA},
         {"PRAGMA user_version = 0", BTC_ERR_INVALID_DATA},
-        {"PRAGMA user_version = 2", BTC_ERR_NEWER_VERSION},
+        {"PRAGMA user_version = 1", BTC_ERR_INVALID_DATA},
+        {"PRAGMA user_version = 3", BTC_ERR_NEWER_VERSION},
         {"DELETE FROM meta WHERE key = 'genesis'", BTC_ERR_INVALID_DATA},
         {"DELETE FROM meta WHERE key = 'birthday'", BTC_ERR_INVALID_DATA},
         {"DELETE FROM meta WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
@@ -380,7 +588,16 @@ void test_wallet_damaged_file(void)
         {"UPDATE meta SET value = 2147483648 WHERE key = 'next_index'", BTC_ERR_INVALID_DATA},
         {"DROP TABLE secrets", BTC_ERR_INVALID_DATA},
         {"DROP TABLE outputs", BTC_ERR_INVALID_DATA},
-        {"DROP TRIGGER secrets_update; UPDATE secrets SET master = 'xprv'", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_update; UPDATE secrets SET value = 'xprv'", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_update; UPDATE secrets SET value = ''", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_update; UPDATE secrets SET value = zeroblob(1000)", BTC_ERR_INVALID_DATA},
+        {"DROP TRIGGER secrets_update; UPDATE secrets SET type = 'words'", BTC_ERR_NEWER_VERSION},
+        {"DROP TRIGGER secrets_update; UPDATE secrets SET salt = zeroblob(16)", BTC_ERR_INVALID_DATA},
+        {"DELETE FROM meta WHERE key = 'account'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = 'xpub' WHERE key = 'account'", BTC_ERR_INVALID_DATA},
+        /* a private key, and the public key of another wallet (vector 1 of BIP32) */
+        {"UPDATE meta SET value = (SELECT value FROM secrets) WHERE key = 'account'", BTC_ERR_INVALID_DATA},
+        {"UPDATE meta SET value = '" OTHER_XPUB "' WHERE key = 'account'", BTC_ERR_INVALID_DATA},
         {"DROP TRIGGER secrets_delete; DELETE FROM secrets", BTC_ERR_INVALID_DATA},
         {"INSERT INTO outputs (txid, n, value, key_index) VALUES (zeroblob(32), 0, 1, 0)", BTC_ERR_INVALID_DATA},
         {"INSERT INTO blocks VALUES (-1, zeroblob(32), 0)", BTC_ERR_INVALID_DATA},
@@ -397,9 +614,9 @@ void test_wallet_damaged_file(void)
 
     /* the key can't be changed or deleted by accident */
     btc_wallet_close(create_wallet());
-    u_assert_int_eq(change_file("UPDATE secrets SET master = ''"), false);
+    u_assert_int_eq(change_file("UPDATE secrets SET value = ''"), false);
     u_assert_int_eq(change_file("DELETE FROM secrets"), false);
-    u_assert_int_eq(change_file("INSERT INTO secrets VALUES (1, '')"), false);
+    u_assert_int_eq(change_file("INSERT INTO secrets (id, type, value) VALUES (1, 'xprv', '')"), false);
     u_assert_int_eq(open_error(&btc_chainparams_main), BTC_OK);
 
     /* other files */
@@ -484,12 +701,12 @@ void test_wallet_addresses(void)
     btc_hdnode master;
     get_master(&master);
     remove_files();
-    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_test, &master, 0, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_test, &master, 0, NULL, &wallet), BTC_OK);
     u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
     u_assert_str_eq(address, "tb1q6rz28mcfaxtmd6v789l9rrlrusdprr9pqcpvkl");
     btc_wallet_close(wallet);
     remove_files();
-    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_regtest, &master, 0, &wallet), BTC_OK);
+    u_assert_int_eq(btc_wallet_create_from_key(WALLET_FILE, &btc_chainparams_regtest, &master, 0, NULL, &wallet), BTC_OK);
     u_assert_int_eq(btc_wallet_get_new_address(wallet, address, sizeof(address)), BTC_OK);
     u_assert_mem_eq(address, "bcrt1q6rz28mcfaxtmd6v789l9rrlrusdprr9p", 38);
     btc_wallet_close(wallet);
@@ -939,12 +1156,12 @@ void test_wallet_arguments(void)
     uint256 txid = {0};
     test_block* block = new_block(NULL);
     void* list;
-    u_assert_int_eq(btc_wallet_create(NULL, &btc_chainparams_main, &other), BTC_ERR_INVALID_ARGUMENT);
-    u_assert_int_eq(btc_wallet_create("", &btc_chainparams_main, &other), BTC_ERR_INVALID_ARGUMENT);
-    u_assert_int_eq(btc_wallet_create(COPY_FILE, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
-    u_assert_int_eq(btc_wallet_create(COPY_FILE, &btc_chainparams_main, NULL), BTC_ERR_INVALID_ARGUMENT);
-    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, NULL, 0, &other), BTC_ERR_INVALID_ARGUMENT);
-    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, &master, UINT64_MAX, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create(NULL, &btc_chainparams_main, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create("", &btc_chainparams_main, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create(COPY_FILE, NULL, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create(COPY_FILE, &btc_chainparams_main, NULL, NULL), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, NULL, 0, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
+    u_assert_int_eq(btc_wallet_create_from_key(COPY_FILE, &btc_chainparams_main, &master, UINT64_MAX, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_wallet_open(NULL, &btc_chainparams_main, &other), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_wallet_open(WALLET_FILE, NULL, &other), BTC_ERR_INVALID_ARGUMENT);
     u_assert_int_eq(btc_wallet_open(WALLET_FILE, &btc_chainparams_main, NULL), BTC_ERR_INVALID_ARGUMENT);

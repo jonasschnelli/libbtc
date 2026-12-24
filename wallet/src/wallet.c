@@ -24,9 +24,12 @@
 
 #include <sqlite3.h>
 
+#include <btc/chacha20poly1305.h>
 #include <btc/cstr.h>
 #include <btc/memory.h>
+#include <btc/random.h>
 #include <btc/script.h>
+#include <btc/scrypt.h>
 #include <btc/serialize.h>
 
 #include "crypto_common.h"
@@ -34,7 +37,11 @@
 /* "lbtc", so that programs like "file" can recognize it */
 #define APPLICATION_ID 0x6c627463
 /* Older versions of libbtc can't open a file with a higher number */
-#define SCHEMA_VERSION 1
+#define SCHEMA_VERSION 2
+
+/* the text of an extended private key has 111 characters */
+#define MAX_SECRET_LENGTH 128
+#define SALT_LENGTH 16
 
 /* like the wallet of Bitcoin Core */
 static const uint64_t SCAN_START_GAP_S = 2 * 60 * 60;
@@ -46,12 +53,22 @@ static const uint64_t MAX_TRANSACTION_TIME_S = 5;
 static const uint32_t MAX_KEYS = 0x80000000;
 static const int64_t MAX_MONEY = 21000000 * (int64_t)100000000;
 
+/* 128 MB of memory, and about 0.1 to 0.5 seconds. They are stored in the file, so new files can use more later */
+static const uint32_t SCRYPT_N = 1 << 17;
+static const uint32_t SCRYPT_R = 8;
+static const uint32_t SCRYPT_P = 1;
+/* A damaged file must not use all memory of the computer: n * r for 1 GB */
+static const uint64_t MAX_SCRYPT_N_R = 1 << 23;
+static const uint32_t MAX_SCRYPT_P = 16;
+
 /* A transaction is only here if it has an output for us, or spends one. When a block is undone, its transactions are
    deleted, and SQLite does the rest: their outputs disappear, and what they have spent is unspent again */
 static const char* const SCHEMA =
     "CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value NOT NULL) WITHOUT ROWID;"
-    /* the extended private key of the root (xprv...) */
-    "CREATE TABLE secrets (id INTEGER PRIMARY KEY CHECK (id = 0), master TEXT NOT NULL);"
+    /* The master key. The type says what the value is, so that there can be other ones later. Now it is always 'xprv',
+       the extended private key of the root as text. Without a salt, it isn't encrypted */
+    "CREATE TABLE secrets (id INTEGER PRIMARY KEY CHECK (id = 0), type TEXT NOT NULL, value NOT NULL,"
+    "  salt BLOB, scrypt_n INTEGER, scrypt_r INTEGER, scrypt_p INTEGER);"
     "CREATE TRIGGER secrets_update BEFORE UPDATE ON secrets BEGIN SELECT RAISE(ABORT, 'a key never changes'); END;"
     "CREATE TRIGGER secrets_delete BEFORE DELETE ON secrets BEGIN SELECT RAISE(ABORT, 'a key is never deleted'); END;"
     /* the last blocks, to recognize a reorganization */
@@ -69,6 +86,7 @@ struct btc_wallet_ {
     sqlite3_stmt* find_output; /* used for every input of a block */
     const btc_chainparams* chain;
     btc_hdnode receive_node; /* m/84h/0h/0h/0, only the public key */
+    bool is_encrypted;
     uint64_t birthday;
 
     uint32_t next_index; /* of the next new address */
@@ -351,29 +369,194 @@ static bool is_mainnet(const btc_chainparams* chain)
     return memcmp(chain->genesisblockhash, btc_chainparams_main.genesisblockhash, BTC_HASH_LENGTH) == 0;
 }
 
-/* only keeps the public key */
-static btc_error set_master_key(btc_wallet* wallet, const btc_hdnode* master)
+/* The account m/84h/0h/0h, or m/84h/1h/0h on test networks. Its public key is enough for all addresses, but not for
+   spending. It is in the file, so the wallet only needs the password for the private keys */
+static btc_error derive_account(const btc_wallet* wallet, const btc_hdnode* master, btc_hdnode* account_out)
 {
-    btc_hdnode node;
-    const btc_error error = btc_hdnode_derive(master, is_mainnet(wallet->chain) ? "m/84h/0h/0h/0" : "m/84h/1h/0h/0", &node);
-    wallet->receive_node = node;
-    btc_mem_zero(wallet->receive_node.private_key, sizeof(wallet->receive_node.private_key));
-    btc_mem_zero(&node, sizeof(node));
+    return btc_hdnode_derive(master, is_mainnet(wallet->chain) ? "m/84h/0h/0h" : "m/84h/1h/0h", account_out);
+}
+
+static btc_error store_account(btc_wallet* wallet, const btc_hdnode* master)
+{
+    char text[MAX_SECRET_LENGTH];
+    btc_hdnode account;
+    btc_error error = derive_account(wallet, master, &account);
+    if (!error && !btc_hdnode_serialize_public(&account, wallet->chain, text, sizeof(text)))
+        error = BTC_ERR_INVALID_KEY;
+    btc_mem_zero(&account, sizeof(account));
+    if (error)
+        return error;
+    sqlite3_stmt* statement = prepare(wallet, "INSERT INTO meta (key, value) VALUES ('account', ?)");
+    sqlite3_bind_text(statement, 1, text, -1, SQLITE_STATIC);
+    return execute(wallet, statement);
+}
+
+static btc_error load_account(btc_wallet* wallet)
+{
+    btc_hdnode* node = &wallet->receive_node;
+    sqlite3_stmt* statement = prepare(wallet, "SELECT value FROM meta WHERE key = 'account'");
+    const char* text = next_row(statement) ? (const char*)sqlite3_column_text(statement, 0) : NULL;
+    const bool valid = text && btc_hdnode_deserialize(text, wallet->chain, node) && !btc_hdnode_has_privkey(node) && btc_hdnode_public_ckd(node, 0);
+    const btc_error error = finish_statement(wallet, statement);
+    return error || valid ? error : BTC_ERR_INVALID_DATA;
+}
+
+/* =================================== */
+/* MASTER KEY */
+/* =================================== */
+
+/* one row of the table secrets */
+typedef struct stored_secret_ {
+    uint8_t value[MAX_SECRET_LENGTH + BTC_CHACHA20POLY1305_TAG_LENGTH + 1]; /* always ends with a 0 */
+    size_t length;
+    bool is_encrypted;
+    uint8_t salt[SALT_LENGTH];
+    uint32_t n;
+    uint32_t r;
+    uint32_t p;
+} stored_secret;
+
+static const char SECRET_TYPE[] = "xprv";
+
+/* Encrypt or decrypt the value. The type isn't encrypted, but a changed one is noticed */
+static btc_error crypt_secret(stored_secret* secret, const char* password, bool encrypt)
+{
+    /* The same key and nonce must never encrypt two messages. Every key is only used once, because of its new salt */
+    static const uint8_t nonce[BTC_CHACHA20POLY1305_NONCE_LENGTH] = {0};
+    const uint8_t* type = (const uint8_t*)SECRET_TYPE;
+    uint8_t key[BTC_CHACHA20POLY1305_KEY_LENGTH];
+    if (!btc_scrypt((const uint8_t*)password, strlen(password), secret->salt, sizeof(secret->salt), secret->n, secret->r, secret->p, key, sizeof(key)))
+        return BTC_ERR_INVALID_DATA;
+    bool ok;
+    if (encrypt) {
+        ok = btc_chacha20poly1305_encrypt(key, nonce, type, strlen(SECRET_TYPE), secret->value, secret->length, secret->value);
+        secret->length += BTC_CHACHA20POLY1305_TAG_LENGTH;
+    } else {
+        ok = btc_chacha20poly1305_decrypt(key, nonce, type, strlen(SECRET_TYPE), secret->value, secret->length, secret->value);
+        secret->length = ok ? secret->length - BTC_CHACHA20POLY1305_TAG_LENGTH : 0;
+        secret->value[secret->length] = 0; /* the tag is behind the text */
+    }
+    btc_mem_zero(key, sizeof(key));
+    return ok ? BTC_OK : BTC_ERR_WRONG_PASSWORD;
+}
+
+/* password can be NULL */
+static btc_error store_secret(btc_wallet* wallet, const btc_hdnode* master, const char* password)
+{
+    stored_secret secret = {{0}, 0, password != NULL, {0}, SCRYPT_N, SCRYPT_R, SCRYPT_P};
+    if (!btc_hdnode_serialize_private(master, wallet->chain, (char*)secret.value, MAX_SECRET_LENGTH))
+        return BTC_ERR_INVALID_KEY;
+    secret.length = strlen((const char*)secret.value);
+    btc_error error = BTC_OK;
+    if (password)
+        error = btc_random_bytes(secret.salt, sizeof(secret.salt), 0) ? crypt_secret(&secret, password, true) : BTC_ERR_RANDOM;
+    if (!error) {
+        /* what isn't bound is NULL */
+        sqlite3_stmt* statement = prepare(wallet, "INSERT INTO secrets (id, type, value, salt, scrypt_n, scrypt_r, scrypt_p) VALUES (0, ?, ?, ?, ?, ?, ?)");
+        sqlite3_bind_text(statement, 1, SECRET_TYPE, -1, SQLITE_STATIC);
+        if (password) {
+            sqlite3_bind_blob(statement, 2, secret.value, (int)secret.length, SQLITE_STATIC);
+            sqlite3_bind_blob(statement, 3, secret.salt, sizeof(secret.salt), SQLITE_STATIC);
+            sqlite3_bind_int64(statement, 4, secret.n);
+            sqlite3_bind_int64(statement, 5, secret.r);
+            sqlite3_bind_int64(statement, 6, secret.p);
+        } else {
+            sqlite3_bind_text(statement, 2, (const char*)secret.value, (int)secret.length, SQLITE_STATIC);
+        }
+        error = execute(wallet, statement);
+    }
+    btc_mem_zero(&secret, sizeof(secret));
     return error;
 }
 
-static btc_error load_master_key(btc_wallet* wallet)
+static btc_error load_secret(btc_wallet* wallet, stored_secret* secret_out)
 {
-    btc_hdnode master;
-    sqlite3_stmt* statement = prepare(wallet, "SELECT master FROM secrets WHERE id = 0");
-    const char* text = next_row(statement) ? (const char*)sqlite3_column_text(statement, 0) : NULL;
-    const bool valid = text && btc_hdnode_deserialize(text, wallet->chain, &master) && btc_hdnode_has_privkey(&master);
-    btc_error error = finish_statement(wallet, statement);
+    memset(secret_out, 0, sizeof(*secret_out));
+    btc_error result = BTC_ERR_INVALID_DATA;
+    sqlite3_stmt* statement = prepare(wallet, "SELECT type, value, salt, scrypt_n, scrypt_r, scrypt_p FROM secrets WHERE id = 0");
+    if (next_row(statement)) {
+        const char* type = (const char*)sqlite3_column_text(statement, 0);
+        const void* value = sqlite3_column_blob(statement, 1);
+        const int length = sqlite3_column_bytes(statement, 1);
+        if (type && strcmp(type, SECRET_TYPE) != 0) {
+            result = BTC_ERR_NEWER_VERSION;
+        } else if (type && value && length < (int)sizeof(secret_out->value)) {
+            memcpy(secret_out->value, value, (size_t)length);
+            secret_out->length = (size_t)length;
+            secret_out->is_encrypted = sqlite3_column_type(statement, 2) != SQLITE_NULL;
+            result = BTC_OK;
+        }
+    }
+    if (!result && secret_out->is_encrypted) {
+        const void* salt = sqlite3_column_blob(statement, 2);
+        const bool valid = salt && sqlite3_column_bytes(statement, 2) == SALT_LENGTH && read_u32(statement, 3, &secret_out->n) &&
+                           read_u32(statement, 4, &secret_out->r) && read_u32(statement, 5, &secret_out->p) &&
+                           (uint64_t)secret_out->n * secret_out->r <= MAX_SCRYPT_N_R && secret_out->p <= MAX_SCRYPT_P;
+        if (valid)
+            memcpy(secret_out->salt, salt, SALT_LENGTH);
+        else
+            result = BTC_ERR_INVALID_DATA;
+    }
+    const btc_error error = finish_statement(wallet, statement);
+    return error ? error : result;
+}
+
+bool btc_wallet_is_encrypted(const btc_wallet* wallet)
+{
+    return wallet->is_encrypted;
+}
+
+btc_error btc_wallet_get_master_key(btc_wallet* wallet, const char* password, btc_hdnode* master_out)
+{
+    if (!master_out)
+        return BTC_ERR_INVALID_ARGUMENT;
+    memset(master_out, 0, sizeof(*master_out));
+    if (!wallet)
+        return BTC_ERR_INVALID_ARGUMENT;
+
+    stored_secret secret;
+    btc_hdnode master, account;
+    btc_error error = load_secret(wallet, &secret);
+    if (!error && secret.is_encrypted)
+        error = password ? crypt_secret(&secret, password, false) : BTC_ERR_WRONG_PASSWORD;
+    if (!error && (!btc_hdnode_deserialize((const char*)secret.value, wallet->chain, &master) || !btc_hdnode_has_privkey(&master)))
+        error = BTC_ERR_INVALID_DATA;
+    btc_mem_zero(&secret, sizeof(secret));
     if (!error)
-        error = valid ? set_master_key(wallet, &master) : BTC_ERR_INVALID_DATA;
+        error = derive_account(wallet, &master, &account);
+    if (!error) {
+        /* Do the addresses belong to this key? If somebody has changed the account in the file, they are paid. The chain
+           code doesn't have to be compared, the public key of a child depends on it */
+        if (btc_hdnode_public_ckd(&account, 0) && memcmp(account.public_key, wallet->receive_node.public_key, sizeof(account.public_key)) == 0)
+            *master_out = master;
+        else
+            error = BTC_ERR_INVALID_DATA;
+    }
     btc_mem_zero(&master, sizeof(master));
+    btc_mem_zero(&account, sizeof(account));
     return error;
 }
+
+/* load the public key, and check as much as possible without the password */
+static btc_error load_keys(btc_wallet* wallet)
+{
+    stored_secret secret;
+    btc_error error = load_account(wallet);
+    if (!error)
+        error = load_secret(wallet, &secret);
+    wallet->is_encrypted = !error && secret.is_encrypted;
+    btc_mem_zero(&secret, sizeof(secret));
+    if (!error && !wallet->is_encrypted) {
+        btc_hdnode master;
+        error = btc_wallet_get_master_key(wallet, NULL, &master);
+        btc_mem_zero(&master, sizeof(master));
+    }
+    return error;
+}
+
+/* =================================== */
+/* OPEN AND CLOSE */
+/* =================================== */
 
 /* settings that aren't stored in the file */
 static btc_error configure(btc_wallet* wallet)
@@ -428,14 +611,11 @@ static btc_error check_file(btc_wallet* wallet)
     return memcmp(genesis, wallet->chain->genesisblockhash, BTC_HASH_LENGTH) == 0 ? BTC_OK : BTC_ERR_WRONG_NETWORK;
 }
 
-static btc_error fill_new_file(btc_wallet* wallet, const btc_hdnode* master, uint64_t birthday)
+static btc_error fill_new_file(btc_wallet* wallet, const btc_hdnode* master, uint64_t birthday, const char* password)
 {
-    char text[128];
     char pragmas[100];
     snprintf(pragmas, sizeof(pragmas), "PRAGMA application_id = %d; PRAGMA user_version = %d", APPLICATION_ID, SCHEMA_VERSION);
-    btc_error error = set_master_key(wallet, master); /* is it valid? */
-    if (!error)
-        error = begin(wallet);
+    btc_error error = begin(wallet);
     if (!error)
         error = run_sql(wallet->db, pragmas);
     if (!error)
@@ -449,19 +629,15 @@ static btc_error fill_new_file(btc_wallet* wallet, const btc_hdnode* master, uin
         error = set_meta(wallet, "birthday", (sqlite3_int64)birthday);
     if (!error)
         error = set_meta(wallet, "next_index", 0);
-    if (!error) {
-        if (!btc_hdnode_serialize_private(master, wallet->chain, text, sizeof(text)))
-            return BTC_ERR_INVALID_KEY;
-        sqlite3_stmt* statement = prepare(wallet, "INSERT INTO secrets (id, master) VALUES (0, ?)");
-        sqlite3_bind_text(statement, 1, text, -1, SQLITE_STATIC);
-        error = execute(wallet, statement);
-        btc_mem_zero(text, sizeof(text));
-    }
+    if (!error)
+        error = store_account(wallet, master); /* also checks if the key is valid */
+    if (!error)
+        error = store_secret(wallet, master, password);
     return error ? error : commit(wallet);
 }
 
 /* open the file. master is NULL if it isn't a new one */
-static btc_error open_file(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, btc_wallet** wallet_out)
+static btc_error open_file(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
 {
     btc_wallet* wallet = btc_calloc(1, sizeof(*wallet));
     wallet->chain = chain;
@@ -470,11 +646,11 @@ static btc_error open_file(const char* path, const btc_chainparams* chain, const
     if (!error)
         error = configure(wallet);
     if (!error && master)
-        error = fill_new_file(wallet, master, birthday);
+        error = fill_new_file(wallet, master, birthday, password);
     if (!error)
         error = check_file(wallet);
     if (!error)
-        error = load_master_key(wallet);
+        error = load_keys(wallet);
     if (!error) {
         sqlite3_int64 value;
         error = get_meta(wallet, "birthday", &value);
@@ -513,7 +689,17 @@ static btc_error create_file(const char* path)
     return BTC_OK;
 }
 
-btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, btc_wallet** wallet_out)
+/* other characters can have different bytes on another computer */
+static bool is_valid_password(const char* password)
+{
+    for (; *password; password++) {
+        if (*password < ' ' || *password > '~')
+            return false;
+    }
+    return true;
+}
+
+btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* chain, const btc_hdnode* master, uint64_t birthday, const char* password, btc_wallet** wallet_out)
 {
     if (!wallet_out)
         return BTC_ERR_INVALID_ARGUMENT;
@@ -522,16 +708,20 @@ btc_error btc_wallet_create_from_key(const char* path, const btc_chainparams* ch
         return BTC_ERR_INVALID_ARGUMENT;
     if (!btc_hdnode_has_privkey(master))
         return BTC_ERR_NO_KEY;
+    if (password && !password[0])
+        password = NULL;
+    if (password && !is_valid_password(password))
+        return BTC_ERR_INVALID_PASSWORD;
     btc_error error = create_file(path);
     if (error)
         return error;
-    error = open_file(path, chain, master, birthday, wallet_out);
+    error = open_file(path, chain, master, birthday, password, wallet_out);
     if (error)
         remove(path); /* it has never contained anything useful */
     return error;
 }
 
-btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, btc_wallet** wallet_out)
+btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, const char* password, btc_wallet** wallet_out)
 {
     btc_hdnode master;
     if (!wallet_out)
@@ -539,7 +729,7 @@ btc_error btc_wallet_create(const char* path, const btc_chainparams* chain, btc_
     *wallet_out = NULL;
     btc_error error = btc_hdnode_generate(&master);
     if (!error)
-        error = btc_wallet_create_from_key(path, chain, &master, (uint64_t)time(NULL), wallet_out);
+        error = btc_wallet_create_from_key(path, chain, &master, (uint64_t)time(NULL), password, wallet_out);
     btc_mem_zero(&master, sizeof(master));
     return error;
 }
@@ -551,7 +741,7 @@ btc_error btc_wallet_open(const char* path, const btc_chainparams* chain, btc_wa
     *wallet_out = NULL;
     if (!path || !path[0] || !chain)
         return BTC_ERR_INVALID_ARGUMENT;
-    return open_file(path, chain, NULL, 0, wallet_out);
+    return open_file(path, chain, NULL, 0, NULL, wallet_out);
 }
 
 btc_error btc_wallet_close(btc_wallet* wallet)

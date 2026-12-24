@@ -28,7 +28,7 @@ libbtc is three libraries, a few example tools and an app. This document explain
 |---|---|---|---|---|
 | `libbtc` | `btc`, always built | stable | the C library | Reviewed, fuzzed, tested with the official vectors of the BIPs |
 | `libbtc_net` | `btc_net`, `WITH_NET=ON` | **experimental** | `btc`, libevent | Checks everything a peer sends, tested against malicious peers. New and not used much yet. The API is going to change |
-| `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc`, SQLite | **Not for real funds.** It can only receive, and the master key isn't encrypted. New, and not used much yet. See [wallet.md](wallet.md) |
+| `libbtc_wallet` | `btc_wallet`, `WITH_WALLET=ON` | **experimental** | `btc`, SQLite | **Not for real funds.** It can only receive. New, and not used much yet. See [wallet.md](wallet.md) |
 
 Three rules keep the parts independent:
 
@@ -59,7 +59,7 @@ For an application, all headers are in `<btc/...>`, no matter which part they be
 A default setting is a recommendation. [SECURITY_REVIEW.md](../SECURITY_REVIEW.md) lists what is still open in the networking and wallet code:
 
 * The network client was rewritten in large parts. It checks the proof of work and the transactions of every block, but it only finds its peers with DNS seeds, and [some other things](../SECURITY_REVIEW.md#08-the-network-client) are missing.
-* **The wallet is new.** It stores the master key unencrypted (H-3), and it can't spend yet.
+* **The wallet is new.** Nobody has reviewed it yet, and it can't spend. The master key is only encrypted if the user wants a password.
 
 Whoever wants to sign a transaction shouldn't get this code without asking for it. It also adds the only external dependencies.
 
@@ -411,5 +411,7 @@ These changes only concern `libbtc_net`:
 | `bitcoin-spv --timeout` had no effect | Removed |
 
 `libbtc_wallet` was rewritten. No function and no file of the old one can be used any more, and it needs SQLite. The old wallet couldn't read its own files reliably, so there is no conversion. Its master key is at the beginning of the file as text (`xprv...`), and its keys had the path `m/i`.
+
+A `wallet.db` from before the encryption of the master key is refused too, and stays unchanged. Its table `secrets` contains the master key as text, which `btc_wallet_create_from_key` accepts.
 
 A build directory remembers its options. In an existing one, networking and wallet stay enabled until you change it.
