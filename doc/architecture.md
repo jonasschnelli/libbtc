@@ -361,6 +361,7 @@ These changes break the API or the build of an application. They are collected f
 | `<btc/portable_endian.h>` (`htole32`, `be64toh`, ...), which `serialize.h` included | Removed. On Windows, `serialize.h` doesn't include `winsock2.h` any more either. Use the functions of your system, or shifts like in [crypto_common.h](../src/crypto_common.h) |
 | `btc_script_classify` returned `BTC_TX_NONSTANDARD` for a Taproot output | It returns the new type `BTC_TX_WITNESS_V1_TAPROOT`. The other values are the same as before |
 | `btc_tx_sign_input` returned a useless ECDSA signature for a Taproot output | It returns `BTC_SIGN_UNKNOWN_SCRIPT_TYPE` and doesn't sign |
+| `btc_script_copy_without_op_codeseperator` | `btc_script_copy_without_op_codeseparator` |
 | `BTC_MIN`, `BTC_MAX`, `VARINT_LEN`, `MAX_SCRIPT_SIZE`, `OP_SMALLINTEGER`, `OP_PUBKEYS`, `OP_PUBKEYHASH`, `OP_PUBKEY` | Removed, nothing used them |
 | `cstr_compare` compared signed bytes on some platforms | It always compares unsigned bytes, like `memcmp` |
 | `btc_script_op_free` only freed the data of an operation | It frees the operation too, like all other functions with this name. `NULL` is allowed |
@@ -378,7 +379,8 @@ These changes only concern `libbtc_net`:
 | An address without a port couldn't be used | It gets the default port of the chain |
 | `btc_node.addr` was a `struct sockaddr`, IPv4 only | `struct sockaddr_storage`. `btc_node_get_ipport` writes it as text |
 | `parse_cmd_cb` and `postcmd_cb` got the rest of the receive buffer | They get exactly the payload of one message. Messages before the end of the handshake aren't passed on to `postcmd_cb`, except for `version` and `verack` |
-| `btc_node_missbehave` only disconnected the node | It also connects to another one if necessary |
+| `btc_node_missbehave`, `NODE_MISSBEHAVED` | `btc_node_misbehave`, `NODE_MISBEHAVED` |
+| `btc_node_misbehave` only disconnected the node | It also connects to another one if necessary |
 | The SPV client reported a transaction as soon as it arrived | Only after the complete block was checked. The new callback `block_connected` is called before |
 | `bitcoin-spv` and the SPV client printed blocks to stdout | Only `bitcoin-spv` does. The library writes nothing except for the log |
 | `<btc/headersdb_file.h>` contained the functions of the database | Only `btc_headers_db_interface_file`. The interface in `headersdb.h` has changed (a backend of your own also needs `get_hash`), the file format hasn't |

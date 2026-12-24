@@ -190,7 +190,7 @@ static void misbehave(btc_spv_client* client, btc_node* node, const char* reason
     client->nodegroup->log_write_cb("Node %d: %s\n", node->nodeid, reason);
     if (client->sync_node == node)
         end_request(client);
-    btc_node_missbehave(node);
+    btc_node_misbehave(node);
     btc_net_spv_request_headers(client);
 }
 

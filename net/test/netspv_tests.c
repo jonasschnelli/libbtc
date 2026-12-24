@@ -429,7 +429,7 @@ void test_spv_invalid_block(void)
         receive_inv(&w, node, w.height, w.height);
         w.wrong += !asks_for_blocks(&w, node, w.height, w.height);
         const bool connected = receive(&w, node, BTC_MSG_BLOCK, block->raw->str, sent_len);
-        const bool misbehaved = (w.node[node]->state & NODE_MISSBEHAVED) != 0;
+        const bool misbehaved = (w.node[node]->state & NODE_MISBEHAVED) != 0;
         const bool asks_other = asks_for(&w, other, BTC_MSG_GETBLOCKS);
         const int height = (int)tip_height(&w);
         const int blocks = w.blocks, transactions = w.txs, wrong = w.wrong;
@@ -502,7 +502,7 @@ void test_spv_inv(void)
         const uint32_t state = w.node[0]->state;
         world_stop(&w);
         u_assert_int_eq(connected, false);
-        u_assert_int_eq(state, NODE_MISSBEHAVED | NODE_DISCONNECTED);
+        u_assert_int_eq(state, NODE_MISBEHAVED | NODE_DISCONNECTED);
     }
     cstr_free(inv, true);
 }
@@ -594,7 +594,7 @@ void test_spv_invalid_headers(void)
         cstr_free(payload, true);
         world_stop(&w);
         u_assert_int_eq(connected, false);
-        u_assert_int_eq(state & (NODE_MISSBEHAVED | NODE_ERRORED | NODE_DISCONNECTED), test == 6 ? NODE_ERRORED | NODE_DISCONNECTED : NODE_MISSBEHAVED | NODE_DISCONNECTED);
+        u_assert_int_eq(state & (NODE_MISBEHAVED | NODE_ERRORED | NODE_DISCONNECTED), test == 6 ? NODE_ERRORED | NODE_DISCONNECTED : NODE_MISBEHAVED | NODE_DISCONNECTED);
         u_assert_int_eq(height, expected);
         u_assert_int_eq(asks_other, true);
         u_assert_int_eq(height_after, 20);
@@ -704,7 +704,7 @@ void test_spv_start_of_blocks(void)
     ser_varlen(payload, 0);
     receive(&w, node, BTC_MSG_HEADERS, payload->str, payload->len);
     cstr_free(payload, true);
-    u_assert_int_eq((w.node[node]->state & NODE_MISSBEHAVED) != 0, true);
+    u_assert_int_eq((w.node[node]->state & NODE_MISBEHAVED) != 0, true);
     u_assert_int_eq(w.client->stateflags, SPV_HEADER_SYNC_FLAG);
     u_assert_int_eq(asks_for(&w, other, BTC_MSG_GETHEADERS), true);
 

@@ -71,7 +71,7 @@ static bool btc_script_read_op(struct const_buffer* buf, btc_script_op* op)
     return deser_skip(buf, data_len);
 }
 
-bool btc_script_copy_without_op_codeseperator(const cstring* script_in, cstring* script_out)
+bool btc_script_copy_without_op_codeseparator(const cstring* script_in, cstring* script_out)
 {
     if (script_in->len == 0)
         return false; /* EOF */
@@ -461,9 +461,9 @@ const char* btc_tx_out_type_to_str(const enum btc_tx_out_type type)
 
 // A witness program is any valid script that consists of a 1-byte push opcode
 // followed by a data push between 2 and 40 bytes.
-bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t* program_out, int* programm_len_out)
+bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t* program_out, int* program_len_out)
 {
-    if (!script || !version_out || !program_out || !programm_len_out) {
+    if (!script || !version_out || !program_out || !program_len_out) {
         return false;
     }
     if (script->len < 4 || script->len > 42) {
@@ -478,7 +478,7 @@ bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, u
     }
     *version_out = (data[0] == OP_0) ? 0 : data[0] - OP_1 + 1;
     memcpy(program_out, data + 2, script->len - 2);
-    *programm_len_out = (int)(script->len - 2);
+    *program_len_out = (int)(script->len - 2);
     return true;
 }
 

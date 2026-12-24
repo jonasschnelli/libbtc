@@ -1018,7 +1018,7 @@ void test_script_parse(void)
         assert(btc_script_classify(script, NULL) == BTC_TX_NONSTANDARD);
 
         cstring* new_script = cstr_new_sz(script->len);
-        assert(btc_script_copy_without_op_codeseperator(script, new_script) == false);
+        assert(btc_script_copy_without_op_codeseparator(script, new_script) == false);
         cstr_free(new_script, true);
         cstr_free(script, true);
         vector_free(vec, true);
@@ -1156,7 +1156,7 @@ void test_script_parse(void)
     btc_tx_free(tx);
 }
 
-void test_script_op_codeseperator(void)
+void test_script_op_codeseparator(void)
 {
     char scripthex[] = "ab00270025512102e485fdaa062387c0bbb5ab711a093b6635299ec155b7b852fce6b992d5adbfec51ae";
     char scripthexGoal[] = "00270025512102e485fdaa062387c0bbb5ab711a093b6635299ec155b7b852fce6b992d5adbfec51ae";
@@ -1167,7 +1167,7 @@ void test_script_op_codeseperator(void)
     cstring* script = cstr_new_buf(script_data, outlen);
 
     cstring* new_script = cstr_new_sz(script->len);
-    btc_script_copy_without_op_codeseperator(script, new_script);
+    btc_script_copy_without_op_codeseparator(script, new_script);
 
     char hexbuf[new_script->len * 2 + 1];
     utils_bin_to_hex((unsigned char*)new_script->str, new_script->len, hexbuf);
@@ -1522,7 +1522,7 @@ static bool reference_sighash_legacy(const btc_tx* tx, const cstring* script, si
 {
     const int base_type = hashtype & 0x1f;
     cstring* clean = cstr_new_sz(script->len);
-    if ((script->len > 0 && !btc_script_copy_without_op_codeseperator(script, clean)) ||
+    if ((script->len > 0 && !btc_script_copy_without_op_codeseparator(script, clean)) ||
         (base_type == SIGHASH_SINGLE && index >= tx->vout->len)) {
         cstr_free(clean, true);
         return false;

@@ -209,9 +209,9 @@ typedef struct btc_script_op_ {
     size_t datalen;
 } btc_script_op;
 
-// copy a script without the codeseperator ops
+// copy a script without the codeseparator ops
 // returns false if the script is empty or malformed (script_out is incomplete in that case)
-bool btc_script_copy_without_op_codeseperator(const cstring* scriptin, cstring* scriptout);
+bool btc_script_copy_without_op_codeseparator(const cstring* scriptin, cstring* scriptout);
 
 LIBBTC_API btc_script_op* btc_script_op_new(void);
 //! frees the operation and its data, script_op can be NULL
@@ -246,7 +246,7 @@ LIBBTC_API int64_t btc_script_get_dust_limit(const cstring* script);
 LIBBTC_API const char* btc_tx_out_type_to_str(const enum btc_tx_out_type type);
 
 //! program_out must have room for 40 bytes
-LIBBTC_API bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t* program_out, int* programm_len_out);
+LIBBTC_API bool btc_script_is_witnessprogram(const cstring* script, uint8_t* version_out, uint8_t* program_out, int* program_len_out);
 
 LIBBTC_END_DECL
 

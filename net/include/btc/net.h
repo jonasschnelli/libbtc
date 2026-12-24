@@ -52,7 +52,7 @@ enum NODE_STATE {
     NODE_TIMEOUT = (1 << 3),
     NODE_HEADERSYNC = (1 << 4),
     NODE_BLOCKSYNC = (1 << 5),
-    NODE_MISSBEHAVED = (1 << 6),
+    NODE_MISBEHAVED = (1 << 6),
     NODE_DISCONNECTED = (1 << 7),
     NODE_DISCONNECTED_FROM_REMOTE_PEER = (1 << 8),
 };
@@ -145,7 +145,7 @@ LIBBTC_API void btc_node_disconnect(btc_node* node);
 
 //! disconnect a node that has violated the protocol, and connect to another one if necessary
 //! always returns false
-LIBBTC_API bool btc_node_missbehave(btc_node* node);
+LIBBTC_API bool btc_node_misbehave(btc_node* node);
 
 //! process bytes that were received from the peer, in pieces of any size
 //! Calls the callbacks of the group for every complete message. Only a message that isn't complete yet is stored.
@@ -188,7 +188,7 @@ LIBBTC_API bool btc_node_send(btc_node* node, const cstring* data);
 LIBBTC_API bool btc_node_parse_message(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
 
 //! has to be called after node->state was changed: calls the callback, sends our version to a connected
-//! node, and replaces one with NODE_ERRORED or NODE_MISSBEHAVED
+//! node, and replaces one with NODE_ERRORED or NODE_MISBEHAVED
 LIBBTC_API void btc_node_connection_state_changed(btc_node* node);
 
 /* =================================== */

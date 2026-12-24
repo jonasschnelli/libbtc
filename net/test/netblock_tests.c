@@ -392,7 +392,7 @@ void test_fetch_by_hash(void)
     cstr_append_buf(wrong, w.chain[8]->raw->str + 80, w.chain[8]->raw->len - 80);
     receive(&w, bad, BTC_MSG_BLOCK, wrong->str, wrong->len);
     cstr_free(wrong, true);
-    u_assert_int_eq((w.node[bad]->state & NODE_MISSBEHAVED) != 0 && !is_connected(&w, bad), true);
+    u_assert_int_eq((w.node[bad]->state & NODE_MISBEHAVED) != 0 && !is_connected(&w, bad), true);
     u_assert_int_eq(w.fetcher->block == NULL, true);
 
     u_assert_int_eq(asks_for_block(&w, good, w.chain[5]->hash), true);
@@ -407,7 +407,7 @@ void test_fetch_by_hash(void)
     btc_block_fetcher_set_hash(w.fetcher, w.chain[5]->hash);
     add_node(&w);
     receive(&w, 0, BTC_MSG_BLOCK, w.chain[5]->raw->str, 79);
-    u_assert_int_eq((w.node[0]->state & NODE_MISSBEHAVED) != 0, true);
+    u_assert_int_eq((w.node[0]->state & NODE_MISBEHAVED) != 0, true);
     world_stop(&w);
 }
 
@@ -468,7 +468,7 @@ void test_fetch_wrong_headers(void)
     receive_headers(&w, 0, 1, 3);
     u_assert_int_eq(asks_for_headers(&w, 0, w.chain[3]->hash), true);
     receive_headers(&w, 0, 5, 9);
-    u_assert_int_eq((w.node[0]->state & NODE_MISSBEHAVED) != 0, true);
+    u_assert_int_eq((w.node[0]->state & NODE_MISBEHAVED) != 0, true);
 
     /* A different chain with valid proofs of work, but it doesn't contain the checkpoint. The next node starts
        from the beginning */
@@ -486,13 +486,13 @@ void test_fetch_wrong_headers(void)
         ser_varlen(payload, 0);
     }
     receive(&w, 1, BTC_MSG_HEADERS, payload->str, payload->len);
-    u_assert_int_eq((w.node[1]->state & NODE_MISSBEHAVED) != 0, true);
+    u_assert_int_eq((w.node[1]->state & NODE_MISBEHAVED) != 0, true);
 
     /* a message with a wrong size */
     u_assert_int_eq(asks_for_headers(&w, 2, btc_chainparams_regtest.genesisblockhash), true);
     receive(&w, 2, BTC_MSG_HEADERS, payload->str, payload->len - 1);
     cstr_free(payload, true);
-    u_assert_int_eq((w.node[2]->state & NODE_MISSBEHAVED) != 0, true);
+    u_assert_int_eq((w.node[2]->state & NODE_MISBEHAVED) != 0, true);
 
     /* nothing of this has an influence on the result */
     u_assert_int_eq(asks_for_headers(&w, 3, btc_chainparams_regtest.genesisblockhash), true);

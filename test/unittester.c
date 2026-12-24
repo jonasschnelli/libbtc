@@ -70,7 +70,7 @@ extern void test_tx_sighash_ext(void);
 extern void test_tx_sighash_legacy(void);
 extern void test_tx_negative_version(void);
 extern void test_script_parse(void);
-extern void test_script_op_codeseperator(void);
+extern void test_script_op_codeseparator(void);
 extern void test_invalid_tx_deser(void);
 extern void test_tx_sign(void);
 extern void test_scripts(void);
@@ -200,7 +200,7 @@ int main(void)
     u_run_test(test_script_classify);
     u_run_test(test_block_header);
     u_run_test(test_script_parse);
-    u_run_test(test_script_op_codeseperator);
+    u_run_test(test_script_op_codeseparator);
 
     u_run_test(test_eckey);
     u_run_test(test_error);

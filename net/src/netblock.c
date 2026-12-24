@@ -167,7 +167,7 @@ bool btc_block_get_height(const btc_block* block, uint32_t* height_out)
 
 static bool is_ready(const btc_node* node)
 {
-    return (node->state & NODE_CONNECTED) != 0 && (node->state & (NODE_ERRORED | NODE_MISSBEHAVED)) == 0 && node->version_handshake;
+    return (node->state & NODE_CONNECTED) != 0 && (node->state & (NODE_ERRORED | NODE_MISBEHAVED)) == 0 && node->version_handshake;
 }
 
 static bool is_finished(const btc_block_fetcher* fetcher)
@@ -297,7 +297,7 @@ static void handle_headers(btc_block_fetcher* fetcher, struct const_buffer* buf)
     uint32_t count;
     const char* error = read_headers(fetcher, buf, &count);
     if (error) {
-        replace_node(fetcher, NODE_MISSBEHAVED, error);
+        replace_node(fetcher, NODE_MISBEHAVED, error);
         return;
     }
     if (count == 0) {
@@ -313,7 +313,7 @@ static void handle_block(btc_block_fetcher* fetcher, const struct const_buffer* 
     /* Nodes also send new blocks without a request. Check the hash first, it is much faster than the rest */
     uint256 hash;
     if (buf->len < BLOCK_HEADER_SIZE) {
-        replace_node(fetcher, NODE_MISSBEHAVED, "invalid block message");
+        replace_node(fetcher, NODE_MISBEHAVED, "invalid block message");
         return;
     }
     btc_hash(buf->p, BLOCK_HEADER_SIZE, hash);
@@ -324,7 +324,7 @@ static void handle_block(btc_block_fetcher* fetcher, const struct const_buffer* 
     if (fetcher->block)
         btc_node_group_shutdown(fetcher->nodegroup);
     else
-        replace_node(fetcher, NODE_MISSBEHAVED, "the transactions of the block don't match its header");
+        replace_node(fetcher, NODE_MISBEHAVED, "the transactions of the block don't match its header");
 }
 
 static void on_message(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf)

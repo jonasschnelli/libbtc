@@ -573,9 +573,9 @@ static void postcmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_b
 static void state_changed(struct btc_node_* node)
 {
     live_peer* peer = peer_of(node);
-    if (node->state & (NODE_MISSBEHAVED | NODE_ERRORED))
+    if (node->state & (NODE_MISBEHAVED | NODE_ERRORED))
         check_nothing_pending(peer);
-    if (node->state & NODE_MISSBEHAVED) {
+    if (node->state & NODE_MISBEHAVED) {
         stats.misbehaved++;
         suspect(peer, "libbtc marked the peer as misbehaving");
         finish_peer(peer);

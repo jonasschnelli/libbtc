@@ -622,7 +622,7 @@ void test_sec_script(void)
     for (size_t i = 0; i < sizeof(codesep) / sizeof(codesep[0]); i++) {
         cstring* script = cstr_from_hex(codesep[i].in);
         cstring* out = cstr_new_sz(0);
-        u_assert_int_eq(btc_script_copy_without_op_codeseperator(script, out), codesep[i].out != NULL);
+        u_assert_int_eq(btc_script_copy_without_op_codeseparator(script, out), codesep[i].out != NULL);
         if (codesep[i].out)
             u_assert_int_eq(cstr_is_hex(out, codesep[i].out), true);
         cstr_free(script, true);

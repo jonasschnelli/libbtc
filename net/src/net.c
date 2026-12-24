@@ -296,10 +296,10 @@ static void node_shrink_buffer(btc_node* node)
     }
 }
 
-bool btc_node_missbehave(btc_node* node)
+bool btc_node_misbehave(btc_node* node)
 {
     node->nodegroup->log_write_cb("Mark node %d as misbehaved\n", node->nodeid);
-    node->state |= NODE_MISSBEHAVED;
+    node->state |= NODE_MISBEHAVED;
     btc_node_connection_state_changed(node);
     return false;
 }
@@ -490,7 +490,7 @@ void btc_node_connection_state_changed(btc_node* node)
     if (group->node_connection_state_changed_cb)
         group->node_connection_state_changed_cb(node);
 
-    if ((node->state & (NODE_ERRORED | NODE_MISSBEHAVED)) != 0) {
+    if ((node->state & (NODE_ERRORED | NODE_MISBEHAVED)) != 0) {
         /* this node isn't used again */
         btc_node_disconnect(node);
 
@@ -523,13 +523,13 @@ bool btc_node_receive(btc_node* node, const void* data, size_t len)
         btc_p2p_msg_hdr hdr;
         btc_p2p_deser_msghdr(&hdr, &buf);
         if (!btc_p2p_msghdr_is_valid(&hdr, node->nodegroup->chainparams->netmagic)) {
-            btc_node_missbehave(node);
+            btc_node_misbehave(node);
             break;
         }
         if (buf.len < hdr.data_len)
             break; /* wait for the rest */
         if (!btc_p2p_msg_checksum_ok(&hdr, buf.p)) {
-            btc_node_missbehave(node);
+            btc_node_misbehave(node);
             break;
         }
 
@@ -614,7 +614,7 @@ static bool node_handle_version(btc_node* node, struct const_buffer* buf)
 {
     btc_p2p_version_msg msg;
     if (!btc_p2p_msg_version_deser(&msg, buf))
-        return btc_node_missbehave(node);
+        return btc_node_misbehave(node);
     if (node->version_received)
         return true; /* only the first one counts */
 
@@ -665,7 +665,7 @@ static void close_surplus_nodes(btc_node_group* group)
 static bool node_handle_verack(btc_node* node)
 {
     if (!node->version_received)
-        return btc_node_missbehave(node);
+        return btc_node_misbehave(node);
     if (node->version_handshake)
         return true;
 
@@ -682,7 +682,7 @@ static bool node_handle_ping(btc_node* node, struct const_buffer* buf)
 {
     uint8_t nonce[8];
     if (!deser_bytes(nonce, buf, sizeof(nonce)))
-        return btc_node_missbehave(node);
+        return btc_node_misbehave(node);
 
     cstring* pongmsg = btc_p2p_message_new(node->nodegroup->chainparams->netmagic, BTC_MSG_PONG, nonce, sizeof(nonce));
     btc_node_send(node, pongmsg);

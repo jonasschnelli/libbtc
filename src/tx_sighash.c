@@ -155,7 +155,7 @@ static bool sighash_legacy(const btc_tx* tx, const cstring* script_code, size_t 
     }
 
     cstring* clean_script = cstr_new_sz(script_code->len);
-    if (script_code->len > 0 && !btc_script_copy_without_op_codeseperator(script_code, clean_script)) {
+    if (script_code->len > 0 && !btc_script_copy_without_op_codeseparator(script_code, clean_script)) {
         /* malformed scripts can't be spent, don't sign for them */
         cstr_free(clean_script, true);
         return false;

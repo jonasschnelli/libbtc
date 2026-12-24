@@ -359,7 +359,7 @@ static bool is_refused(const void* data, size_t len)
     cstr_resize(fake.parsed, 0);
     const bool connected = btc_node_receive(fake.node, data, len);
     const bool refused = handshake && !connected && fake.parsed->len == 0 && fake.state_changes == 1 &&
-                         fake.node->state == (NODE_MISSBEHAVED | NODE_DISCONNECTED) && !fake.node->event_bev &&
+                         fake.node->state == (NODE_MISBEHAVED | NODE_DISCONNECTED) && !fake.node->event_bev &&
                          fake.node->recvBuffer->len == 0 && !btc_node_receive(fake.node, "x", 1);
     cstr_free(stream, true);
     fake_node_stop(&fake);
@@ -450,7 +450,7 @@ void test_net_handshake(void)
     cstr_resize(stream, 0);
     add_message(stream, BTC_MSG_VERACK, NULL, 0);
     u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), false);
-    u_assert_int_eq(fake.node->state, NODE_MISSBEHAVED | NODE_DISCONNECTED);
+    u_assert_int_eq(fake.node->state, NODE_MISBEHAVED | NODE_DISCONNECTED);
     u_assert_int_eq(fake.handshakes, 0);
     fake_node_stop(&fake);
 
@@ -459,7 +459,7 @@ void test_net_handshake(void)
     cstr_resize(stream, 0);
     add_message(stream, BTC_MSG_VERSION, "1234", 4);
     u_assert_int_eq(btc_node_receive(fake.node, stream->str, stream->len), false);
-    u_assert_int_eq(fake.node->state, NODE_MISSBEHAVED | NODE_DISCONNECTED);
+    u_assert_int_eq(fake.node->state, NODE_MISBEHAVED | NODE_DISCONNECTED);
     fake_node_stop(&fake);
 
     /* a node without the full chain is useless, but it hasn't done anything wrong */
@@ -646,7 +646,7 @@ void test_net_replaces_failed_nodes(void)
     RUN_UNTIL(group->event_base, btc_node_group_amount_of_connected_nodes(group, NODE_CONNECTED) == 3 && peers[8]->connections > 0);
     for (size_t i = 0; i < 9; i++) {
         const btc_node* node = vector_idx(group->nodes, i);
-        const uint32_t expected = i < 3 ? NODE_MISSBEHAVED | NODE_DISCONNECTED :
+        const uint32_t expected = i < 3 ? NODE_MISBEHAVED | NODE_DISCONNECTED :
                                   i < 6 ? NODE_ERRORED | NODE_DISCONNECTED | NODE_DISCONNECTED_FROM_REMOTE_PEER :
                                           NODE_CONNECTED;
         /* how the system reports the end of the connection isn't always the same */
@@ -728,11 +728,11 @@ void test_net_surplus_nodes(void)
                 btc_node* other = vector_idx(group->nodes, i);
                 if ((other->state & NODE_CONNECTED) != 0)
                     node = other;
-                else if ((other->state & NODE_MISSBEHAVED) == 0)
+                else if ((other->state & NODE_MISBEHAVED) == 0)
                     u_assert_int_eq(other->state == 0 && !other->version_received && !other->event_bev && !other->timer_event, true);
             }
             u_assert_int_eq(node != NULL, true);
-            btc_node_missbehave(node);
+            btc_node_misbehave(node);
         }
         u_assert_int_eq(open_connections(group), 0);
         for (int i = 0; i < PEERS; i++)

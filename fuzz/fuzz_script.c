@@ -110,7 +110,7 @@ static void check_ops(const cstring* script)
     /* invalid scripts stop at the first operation that can't be read */
     FUZZ_CHECK(valid ? pos == script->len && script->len > 0 : pos < script->len || script->len == 0);
 
-    FUZZ_CHECK(btc_script_copy_without_op_codeseperator(script, stripped) == valid);
+    FUZZ_CHECK(btc_script_copy_without_op_codeseparator(script, stripped) == valid);
     FUZZ_CHECK(!valid || cstr_equal(expected, stripped));
 
     cstr_free(stripped, true);

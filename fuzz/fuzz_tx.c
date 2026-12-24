@@ -90,7 +90,7 @@ static int reference_sighash_legacy(const btc_tx* tx, const cstring* script, uns
     const int none = type == SIGHASH_NONE, single = type == SIGHASH_SINGLE;
     cstring* clean = cstr_new_sz(0); /* script without OP_CODESEPARATOR */
 
-    if ((script->len && !btc_script_copy_without_op_codeseperator(script, clean)) || (single && index >= tx->vout->len)) {
+    if ((script->len && !btc_script_copy_without_op_codeseparator(script, clean)) || (single && index >= tx->vout->len)) {
         cstr_free(clean, true);
         return false;
     }

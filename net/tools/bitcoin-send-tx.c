@@ -247,13 +247,13 @@ static void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, str
         //  decompose
         uint32_t vsize;
         if (!deser_varlen(&vsize, buf)) {
-            btc_node_missbehave(node);
+            btc_node_misbehave(node);
             return;
         };
         for (unsigned int i = 0; i < vsize; i++) {
             btc_p2p_inv_msg inv_msg;
             if (!btc_p2p_msg_inv_deser(&inv_msg, buf)) {
-                btc_node_missbehave(node);
+                btc_node_misbehave(node);
                 return;
             }
             if (memcmp(hash, inv_msg.hash, sizeof(hash)) == 0) {
@@ -271,7 +271,7 @@ static void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, str
         uint32_t vsize;
         btc_p2p_inv_msg inv_msg;
         if (!deser_varlen(&vsize, buf) || vsize != 1 || !btc_p2p_msg_inv_deser(&inv_msg, buf)) {
-            btc_node_missbehave(node);
+            btc_node_misbehave(node);
             return;
         }
 
@@ -279,7 +279,7 @@ static void broadcast_post_cmd(struct btc_node_* node, btc_p2p_msg_hdr* hdr, str
         uint256 hash;
         btc_tx_hash(ctx->tx, hash);
         if ((inv_msg.type != BTC_INV_TYPE_TX && inv_msg.type != MSG_WITNESS_TX) || memcmp(hash, inv_msg.hash, sizeof(hash)) != 0) {
-            btc_node_missbehave(node);
+            btc_node_misbehave(node);
             return;
         }
         ctx->getdata_from_peers++;
