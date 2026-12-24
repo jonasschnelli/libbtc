@@ -6,7 +6,7 @@ Contents: [Summary](#summary) · [Profiles](#two-profiles-fast-and-small) · [Si
 
 ## Summary
 
-* The core library has **1.39 MB** of code and constants, or about **152 KB** in the `small` profile ([partly calculated](#size)). A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
+* The core library has **1.40 MB** of code and constants, or about **160 KB** in the `small` profile ([partly calculated](#size)). A program that derives a key and signs a transaction needs 1.33 MB or **103 KB**.
 * 76% of the size of the `fast` profile is a single table of 1 MiB, which speeds up the verification of signatures.
 * The `small` profile is 9 times smaller. On a desktop CPU, verifying takes 42% and signing 47% longer.
 * An ECDSA signature needs about 2.1 KB of stack, verifying one about 5.2 KB. Signing a transaction with one input takes 2.8 KB of stack and 0.8 KB of heap for SegWit, and 5.8 KB and 0.7 KB for Taproot. Tweaking the key and verifying the new signature need as much stack there as verifying an ECDSA signature.
@@ -96,11 +96,12 @@ Bytes of the static library, Linux x86_64, GCC 12:
 | **Program that signs, constant** | **1,327,343** | **103,489** |
 | Program that signs, static RAM | 1,056 | 1,088 |
 
-Three things have changed since this measurement, and none of the numbers in this section was measured again on Linux:
+Four things have changed since this measurement, and none of the numbers in this section was measured again on Linux:
 
 * **AES was removed.** The table is already without it. The numbers for `libbtc.a` in the next two sections still contain about 5 KB of it.
 * **The transaction builder, `address.h` and the other functions for complete tasks were added.** They aren't in the table. On macOS arm64, they make the `small` library 7.5 KB larger. The summary adds this to the number above, so 145 KB become about 152 KB. A program that doesn't use these functions doesn't get larger.
 * **The functions with static hex buffers were removed.** The library needs 4 KB less static RAM. For Linux with clang 22 (cross-compiled), it went from 4,488 to 392 bytes in the `fast` profile, and from 4,512 to 416 in the `small` one. The constant part changed by less than 0.2%.
+* **ChaCha20-Poly1305, scrypt and PBKDF2 were added.** With the same compiler, they make the library 9.4 KB larger in the `fast` profile, and 7.5 KB in the `small` one. The summary adds this too. Here as well, a program that doesn't use them doesn't get larger.
 
 *Constant* is code and constant data. A microcontroller keeps it in flash memory. *Static RAM* is data that can change. Debug information isn't counted, because it isn't loaded.
 
@@ -133,7 +134,7 @@ CI builds both profiles on Linux and fails if one of them gets larger than this:
 
 | | `fast` | `small` |
 |---|---|---|
-| Library | 1,420,000 | 155,000 |
+| Library | 1,430,000 | 165,000 |
 | Static RAM of the library | 5,120 | 5,120 |
 | Program that signs | 1,360,000 | 115,000 |
 

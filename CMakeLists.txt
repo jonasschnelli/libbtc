@@ -312,9 +312,11 @@ LIBBTC_ADD_LIBRARY(btc
         include/btc/hash.h
         include/btc/hmac.h
         include/btc/memory.h
+        include/btc/pbkdf2.h
         include/btc/random.h
         include/btc/ripemd160.h
         include/btc/script.h
+        include/btc/scrypt.h
         include/btc/segwit_addr.h
         include/btc/serialize.h
         include/btc/sha2.h
@@ -337,9 +339,11 @@ LIBBTC_ADD_LIBRARY(btc
         src/error.c
         src/hmac.c
         src/memory.c
+        src/pbkdf2.c
         src/random.c
         src/ripemd160.c
         src/script.c
+        src/scrypt.c
         src/segwit_addr.c
         src/serialize.c
         src/sha256.c
@@ -513,6 +517,7 @@ IF(USE_TESTS)
         test/eckey_tests.c
         test/error_tests.c
         test/hash_tests.c
+        test/kdf_tests.c
         test/memory_tests.c
         test/random_tests.c
         test/security_tests.c

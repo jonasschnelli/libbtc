@@ -34,11 +34,11 @@
 #include <btc/memory.h>
 #include <btc/sha2.h>
 
-void btc_hmac_sha256(const uint8_t* key, size_t keylen, const uint8_t* msg, size_t msglen, uint8_t hmac[BTC_SHA256_DIGEST_LENGTH])
+#include "hmac_internal.h"
+
+void btc_hmac_sha256_start(btc_sha256_ctx* inner, btc_sha256_ctx* outer, const uint8_t* key, size_t keylen)
 {
-    btc_sha256_ctx inner, outer;
     uint8_t rkey[BTC_SHA256_BLOCK_LENGTH] = {0};
-    uint8_t temp[BTC_SHA256_DIGEST_LENGTH];
     size_t n;
 
     if (keylen > sizeof(rkey))
@@ -48,28 +48,37 @@ void btc_hmac_sha256(const uint8_t* key, size_t keylen, const uint8_t* msg, size
 
     for (n = 0; n < sizeof(rkey); n++)
         rkey[n] ^= 0x5c;
-    btc_sha256_init(&outer);
-    btc_sha256_update(&outer, rkey, sizeof(rkey));
+    btc_sha256_init(outer);
+    btc_sha256_update(outer, rkey, sizeof(rkey));
 
     for (n = 0; n < sizeof(rkey); n++)
         rkey[n] ^= 0x5c ^ 0x36;
-    btc_sha256_init(&inner);
-    btc_sha256_update(&inner, rkey, sizeof(rkey));
+    btc_sha256_init(inner);
+    btc_sha256_update(inner, rkey, sizeof(rkey));
     btc_mem_zero(rkey, sizeof(rkey));
+}
 
-    /* btc_sha256_final also erases the contexts */
-    btc_sha256_update(&inner, msg, msglen);
-    btc_sha256_final(&inner, temp);
-    btc_sha256_update(&outer, temp, sizeof(temp));
-    btc_sha256_final(&outer, hmac);
+/* btc_sha256_final also erases the contexts */
+void btc_hmac_sha256_finish(btc_sha256_ctx* inner, btc_sha256_ctx* outer, uint8_t hmac[BTC_SHA256_DIGEST_LENGTH])
+{
+    uint8_t temp[BTC_SHA256_DIGEST_LENGTH];
+    btc_sha256_final(inner, temp);
+    btc_sha256_update(outer, temp, sizeof(temp));
+    btc_sha256_final(outer, hmac);
     btc_mem_zero(temp, sizeof(temp));
 }
 
-void btc_hmac_sha512(const uint8_t* key, size_t keylen, const uint8_t* msg, size_t msglen, uint8_t hmac[BTC_SHA512_DIGEST_LENGTH])
+void btc_hmac_sha256(const uint8_t* key, size_t keylen, const uint8_t* msg, size_t msglen, uint8_t hmac[BTC_SHA256_DIGEST_LENGTH])
 {
-    btc_sha512_ctx inner, outer;
+    btc_sha256_ctx inner, outer;
+    btc_hmac_sha256_start(&inner, &outer, key, keylen);
+    btc_sha256_update(&inner, msg, msglen);
+    btc_hmac_sha256_finish(&inner, &outer, hmac);
+}
+
+void btc_hmac_sha512_start(btc_sha512_ctx* inner, btc_sha512_ctx* outer, const uint8_t* key, size_t keylen)
+{
     uint8_t rkey[BTC_SHA512_BLOCK_LENGTH] = {0};
-    uint8_t temp[BTC_SHA512_DIGEST_LENGTH];
     size_t n;
 
     if (keylen > sizeof(rkey))
@@ -79,19 +88,30 @@ void btc_hmac_sha512(const uint8_t* key, size_t keylen, const uint8_t* msg, size
 
     for (n = 0; n < sizeof(rkey); n++)
         rkey[n] ^= 0x5c;
-    btc_sha512_init(&outer);
-    btc_sha512_update(&outer, rkey, sizeof(rkey));
+    btc_sha512_init(outer);
+    btc_sha512_update(outer, rkey, sizeof(rkey));
 
     for (n = 0; n < sizeof(rkey); n++)
         rkey[n] ^= 0x5c ^ 0x36;
-    btc_sha512_init(&inner);
-    btc_sha512_update(&inner, rkey, sizeof(rkey));
+    btc_sha512_init(inner);
+    btc_sha512_update(inner, rkey, sizeof(rkey));
     btc_mem_zero(rkey, sizeof(rkey));
+}
 
-    /* btc_sha512_final also erases the contexts */
-    btc_sha512_update(&inner, msg, msglen);
-    btc_sha512_final(&inner, temp);
-    btc_sha512_update(&outer, temp, sizeof(temp));
-    btc_sha512_final(&outer, hmac);
+/* btc_sha512_final also erases the contexts */
+void btc_hmac_sha512_finish(btc_sha512_ctx* inner, btc_sha512_ctx* outer, uint8_t hmac[BTC_SHA512_DIGEST_LENGTH])
+{
+    uint8_t temp[BTC_SHA512_DIGEST_LENGTH];
+    btc_sha512_final(inner, temp);
+    btc_sha512_update(outer, temp, sizeof(temp));
+    btc_sha512_final(outer, hmac);
     btc_mem_zero(temp, sizeof(temp));
+}
+
+void btc_hmac_sha512(const uint8_t* key, size_t keylen, const uint8_t* msg, size_t msglen, uint8_t hmac[BTC_SHA512_DIGEST_LENGTH])
+{
+    btc_sha512_ctx inner, outer;
+    btc_hmac_sha512_start(&inner, &outer, key, keylen);
+    btc_sha512_update(&inner, msg, msglen);
+    btc_hmac_sha512_finish(&inner, &outer, hmac);
 }
