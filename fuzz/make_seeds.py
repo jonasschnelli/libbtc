@@ -2,13 +2,13 @@
 # Copyright (c) 2026 libbtc developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Writes the seeds, the hand-made inputs a fuzzer starts with, to fuzz/corpus/
-and net/fuzz/corpus/, or all of them to the output directory.
+"""Writes the seeds, the hand-made inputs a fuzzer starts with, to fuzz/corpus/,
+net/fuzz/corpus/ and wallet/fuzz/corpus/, or all of them to the output directory.
 
 Usage: fuzz/make_seeds.py [output directory]
 
 A seed shows the fuzzer a format it would need a long time to guess. This script
-is the readable source of the files with a name in these two. The files with
+is the readable source of the files with a name in these three. The files with
 40 hexadecimal digits as a name were found by libFuzzer, see doc/fuzzing.md.
 """
 
@@ -393,6 +393,87 @@ builder_calls = {
 }
 
 
+# ---- records in the file of a wallet, see fuzz_wallet.c ----
+
+# the first two addresses of its keys, bc1qcr8te4... and bc1qnjg0jd...
+KEY_0 = h("0014c0cebcd6c3d3ca8c75dc5ec62ebe55330ef910e2")
+KEY_1 = h("00149c90f934ea51fa0f6504177043e0908da6929983")
+OPTION_KEYS, OPTION_RAW, OPTION_LENGTH = 1, 2, 4
+GENESIS_MAINNET = h("000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f")[::-1]
+ACCOUNT = b"xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V"
+END, DAMAGED = b"\xff", b"\xfe"
+
+
+def record(kind, data):
+    return struct.pack("<BH", kind, len(data)) + data
+
+
+def next_index(n):
+    return record(3, struct.pack("<I", n))
+
+
+def wallet_block(height):
+    return record(5, struct.pack("<I32sI", height, bytes([height % 256]) * 32, (1700000000 + height) % 2**32))
+
+
+def wallet_tx(height, position, spends, outputs, ours, rest=b""):
+    """spends: which transaction before this one, or None. outputs: (amount, script), ours: (position, key)"""
+    previous = b"\x22" * 32 if spends is None else bytes([spends]) + bytes(31) # fuzz_wallet.c replaces it by the hash
+    raw = struct.pack("<iB32sIBIB", 2, 1, previous, 0, 0, 0xffffffff, len(outputs))
+    raw += b"".join(struct.pack("<qB", amount, len(script)) + script for amount, script in outputs) + bytes(4)
+    data = struct.pack("<IIII", height, position, 1700000000 + height, len(ours))
+    return record(4, data + b"".join(struct.pack("<II", *output) for output in ours) + raw + rest)
+
+
+def wallet_input(records, options=0, cut=0):
+    return bytes([options, cut]) + records
+
+
+PAYMENT = wallet_tx(1, 1, None, [(5000, KEY_0), (7, P2PKH), (6000, KEY_1)], [(0, 0), (2, 1)]) + wallet_block(1)
+SPEND = wallet_tx(2, 3, 0, [(100, P2PKH), (4000, KEY_1)], [(1, 1)]) + wallet_block(2)
+MAX_MONEY = 21000000 * 100000000
+wallets = {
+    "empty": wallet_input(b""),
+    "address": wallet_input(next_index(1) + END + next_index(2) + END),
+    "index-highest": wallet_input(next_index(0x80000000)),
+    "index-smaller": wallet_input(next_index(2) + next_index(1)),
+    "payment": wallet_input(next_index(2) + wallet_block(0) + PAYMENT + END),
+    "not-given-out": wallet_input(next_index(1) + PAYMENT),
+    "spend": wallet_input(next_index(2) + END + PAYMENT + END + SPEND + wallet_block(3) + END),
+    "only-spend": wallet_input(next_index(2) + PAYMENT + wallet_tx(2, 1, 0, [(100, P2PKH)], []) + wallet_block(2)),
+    "same-block": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)]) + wallet_tx(1, 2, 0, [(4000, KEY_1)], [(0, 1)]) + wallet_block(1)),
+    "coinbase": wallet_input(next_index(2) + record(4, struct.pack("<IIII", 1, 0, 1700000001, 1) + struct.pack("<II", 0, 0) +
+                                    struct.pack("<iB32sIBBIB", 1, 1, b"", 0xffffffff, 1, 0x51, 0xffffffff, 1) +
+                                    struct.pack("<qB", 5000000000, 22) + KEY_0 + bytes(4)) + wallet_block(1)),
+    "undo": wallet_input(next_index(2) + PAYMENT + SPEND + END + record(6, struct.pack("<I", 2)) + wallet_block(2) + END),
+    "undo-everything": wallet_input(next_index(2) + PAYMENT + SPEND + record(6, bytes(4)) + wallet_block(9)),
+    "spent-twice": wallet_input(next_index(2) + PAYMENT + SPEND + wallet_tx(3, 1, 1, [(1, KEY_0)], [(0, 0)]) + wallet_block(3)),
+    "no-block": wallet_input(next_index(2) + PAYMENT + wallet_tx(2, 1, 0, [(1, KEY_0)], [(0, 0)])),
+    "gap": wallet_input(wallet_block(1) + wallet_block(3)),
+    "last-height": wallet_input(wallet_block(0xffffffff)),
+    "wrong-key": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(1, KEY_0)], [(0, 1)]) + wallet_block(1)),
+    "output-twice": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(1, KEY_0)], [(0, 0), (0, 0)]) + wallet_block(1)),
+    "most-money": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(MAX_MONEY, KEY_0)], [(0, 0)]) + wallet_block(1)),
+    "too-much-money": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(MAX_MONEY + 1, KEY_0)], [(0, 0)]) + wallet_block(1)),
+    "unknown-type": wallet_input(record(7, b"new")),
+    "keys-again": wallet_input(record(2, b"\1\0xprv")),
+    "empty-commit": wallet_input(END),
+    "cut": wallet_input(next_index(2) + END + PAYMENT, cut=1),
+    "damaged": wallet_input(next_index(1) + END + DAMAGED + next_index(2) + END + next_index(2) + END),
+    "damaged-last": wallet_input(next_index(1) + END + DAMAGED + next_index(2) + END),
+    "length": wallet_input((next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)]))[:-4], OPTION_LENGTH), # no lock time
+    "index-longer": wallet_input(record(3, bytes(5))),
+    "block-longer": wallet_input(record(5, bytes(41))),
+    "undo-longer": wallet_input(record(6, bytes(5))),
+    "tx-longer": wallet_input(next_index(2) + wallet_tx(1, 1, None, [(5000, KEY_0)], [(0, 0)], b"\0") + wallet_block(1)),
+    "tx-again": wallet_input(next_index(2) + PAYMENT + wallet_tx(2, 1, None, [(5000, KEY_0), (7, P2PKH), (6000, KEY_1)], [(0, 0), (2, 1)]) + wallet_block(2)),
+    "cut-first-commit": wallet_input(b"", cut=1),
+    "encrypted": wallet_input(record(1, GENESIS_MAINNET + struct.pack("<Q", 1700000000) + ACCOUNT) +
+                              record(2, b"\1\1" + bytes(16) + struct.pack("<III", 1 << 17, 8, 1) + bytes(127)) + END + next_index(2) + PAYMENT, OPTION_KEYS),
+    "raw": wallet_input(struct.pack("<II", 1, 5) + bytes(16) + b"\3\0\0\0\0", OPTION_RAW),
+}
+
+
 def write(directory, seeds):
     os.makedirs(directory, exist_ok=True)
     for name, data in seeds.items():
@@ -405,7 +486,8 @@ def main():
     core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees),
             ("txbuilder", builder_calls)]
     net = [("p2p", messages), ("net", streams)]
-    for part, targets in [("", core), ("net", net)]:
+    wallet = [("wallet", wallets)]
+    for part, targets in [("", core), ("net", net), ("wallet", wallet)]:
         out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, part, "fuzz", "corpus")
         for target, seeds in targets:
             write(os.path.join(out, target), seeds)

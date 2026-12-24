@@ -1,6 +1,6 @@
 # Fuzzing
 
-libbtc reads data that somebody else controls: transactions, scripts, addresses, keys and network messages. A fuzzer generates millions of such inputs, most of them broken in some way, and checks that nothing bad happens. This document explains how it works in this project, how to run it, and what it doesn't cover.
+libbtc reads data that somebody else controls: transactions, scripts, addresses, keys, network messages and files. A fuzzer generates millions of such inputs, most of them broken in some way, and checks that nothing bad happens. This document explains how it works in this project, how to run it, and what it doesn't cover.
 
 ## Quick start
 
@@ -8,7 +8,7 @@ With clang on Linux, which includes libFuzzer:
 
 ```
 CC=clang CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer" \
-    cmake -S . -B build-fuzz -DWITH_FUZZ=ON -DWITH_NET=ON
+    cmake -S . -B build-fuzz -DWITH_FUZZ=ON -DWITH_NET=ON -DWITH_WALLET=ON
 cmake --build build-fuzz -j
 mkdir new
 build-fuzz/fuzz_tx -max_total_time=600 -use_value_profile=1 new fuzz/corpus/tx
@@ -26,6 +26,7 @@ The fuzzer reads the known inputs from both directories and writes new interesti
 | `fuzz_txbuilder` | A list of calls of the transaction builder: inputs, outputs, change, keys and limits | |
 | `fuzz_p2p` | A P2P message with its header | `WITH_NET` |
 | `fuzz_net` | What two peers send to an SPV client: P2P messages, one after the other | `WITH_NET` |
+| `fuzz_wallet` | The file of a wallet, as a list of records. Then the wallet adds a block and opens the file again | `WITH_WALLET` |
 
 If the configure step says `Fuzzing engine: none, only for replaying inputs`, your compiler doesn't have libFuzzer. See [Without libFuzzer](#without-libfuzzer).
 
@@ -62,29 +63,33 @@ An address ends with a checksum. The chance to guess it is 1 to 4 billion, so a 
 
 A block chain is the extreme case: a block contains the hash of the one before it, the merkle root of its transactions, and needs a proof of work. `fuzz_net` therefore corrects the input before the client gets it. A field that is 0 is replaced by the right value, for example the merkle root, and a hash can be written as "the block before the last one". The fuzzer can then change transactions, move blocks and build forks, and still gets a chain that a real client would accept. Everything that isn't 0 stays wrong if it is wrong.
 
-This target also checks more than memory errors. After every message: Is the chain valid from the tip to the genesis block? Did the application only get complete blocks that were requested, with transactions that match the header? Is everything that the client sends a valid message? Does the client still wait for something if a peer has more blocks, and does it replace a peer that doesn't answer?
+The file of a wallet has a checksum for every commit. `fuzz_wallet` gets the records only, and writes the file around them. A transaction can spend "the transaction before the last one", because nobody can guess its hash either. Two types that don't exist in a real file damage a commit or end it.
+
+This target knows some of the rules in [logdb.md](logdb.md), without using the code of the library, and checks that the wallet refuses a file that breaks one. If the wallet opens the file, the target compares the outputs with the transactions, and the balance with both. After the wallet has added a block and was opened again, it has to know exactly the same as before. Opening alone must never change the file.
+
+`fuzz_net` also checks more than memory errors. After every message: Is the chain valid from the tip to the genesis block? Did the application only get complete blocks that were requested, with transactions that match the header? Is everything that the client sends a valid message? Does the client still wait for something if a peer has more blocks, and does it replace a peer that doesn't answer?
 
 ### Seeds and corpus
 
 A *seed* is an input made by hand. It shows the fuzzer a format that would take long to guess. The *corpus* is the collection of all inputs that reach something different.
 
-[fuzz/corpus/](../fuzz/corpus/), and [net/fuzz/corpus/](../net/fuzz/corpus/) for the targets of `btc_net`, contain both:
+[fuzz/corpus/](../fuzz/corpus/), [net/fuzz/corpus/](../net/fuzz/corpus/) for the targets of `btc_net`, and [wallet/fuzz/corpus/](../wallet/fuzz/corpus/) for the one of the wallet contain both:
 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
 
-The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 450 files with 100 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
+The inputs that were found are reduced to the smallest set that still reaches every branch. Together with the seeds, that makes 547 files with 117 KB of data. A larger corpus would help a long fuzzing session a bit, but it would be a burden for the repository.
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 450 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 547 unusual inputs.
 
 Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 
 ## In CI
 
 * The job with ASan and UBSan runs the regression tests.
-* Eight jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
+* Nine jobs run libFuzzer for two minutes each. This finds mistakes that are easy to reach. It doesn't replace a long run.
 
 If a job fails, the input is attached to it as an artifact.
 
@@ -119,7 +124,7 @@ It knows nothing about coverage, so it doesn't get better over time. But it work
 git clone --depth 1 --branch llvmorg-23.1.8 https://github.com/llvm/llvm-project
 (cd llvm-project/compiler-rt/lib/fuzzer && CXX=clang ./build.sh)
 CC=clang CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
-    cmake -S . -B build-fuzz -DWITH_FUZZ=ON -DWITH_NET=ON \
+    cmake -S . -B build-fuzz -DWITH_FUZZ=ON -DWITH_NET=ON -DWITH_WALLET=ON \
     -DLIB_FUZZING_ENGINE="$PWD/llvm-project/compiler-rt/lib/fuzzer/libFuzzer.a;-lc++"
 ```
 
@@ -157,6 +162,21 @@ The first version of the seeds missed four of the first ten in a replay, so they
 
 The first version of `fuzz_net` missed three mistakes in a replay. A crash wouldn't have been the consequence of any of them, so it got a check for each. The last row is still missed: without the check, the client uses variables that nobody has set, which only MemorySanitizer reports. A unit test covers it (`test_spv_inv`).
 
+`fuzz_wallet` was tested in the same way, with 14 mistakes in `logdb.c`, `store_logdb.c` and `wallet.c`. The first version found only 5 of them in a replay, because it didn't know that the wallet has to refuse a file. The corpus finds all of them now. libFuzzer got only two of the seeds and 25 seconds, two times:
+
+| Mistake | libFuzzer |
+|---|---|
+| The size of a commit may be a bit larger than the file | 7.9 and 8.2 s |
+| The rest of an interrupted write isn't cut off before the next commit | 0.7 and 5.7 s |
+| A record may have additional bytes | 0.7 and 0.9 s |
+| The amount of an output isn't checked | 1.7 and 5.5 s |
+| The block of the last transaction may be missing | 8.5 and 12.8 s |
+| A transaction may have additional bytes | 3.5 s in one of two runs |
+| An output may be in the list twice | 19.3 s in one of two runs |
+| The size of a record may be larger than the commit. A damaged commit in the middle is ignored. The next index gets smaller. An output is spent twice. An undone transaction still spends an output. A transaction is there twice. An address that was paid wasn't given out | **not found** |
+
+Three more were left out, because they have no effect that the target could see. In two cases, a later check refuses the same file.
+
 ### What was found in libbtc
 
 | Where | Runs | Findings |
@@ -171,16 +191,20 @@ The first version of `fuzz_net` missed three mistakes in a replay. A crash would
 | macOS arm64, `fuzz_net` after the network client was rewritten, 3 processes for 500 seconds | 17.8 million | none |
 | Linux x86_64, `fuzz_net` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 1.5 million | none |
 | macOS arm64, `fuzz_txbuilder`, standalone driver, 46,000 of the runs with ASan and UBSan | 0.3 million | none |
+| macOS arm64, `fuzz_wallet`, libFuzzer with ASan and UBSan, 6 processes for 500 seconds | 0.2 million | see below |
+| Linux x86_64, `fuzz_wallet` with GCC 12, ASan, UBSan and LeakSanitizer, standalone driver | 10,000 | none |
 
 In the run with 135 million inputs, `fuzz_tx` only did 1.3 million of them: it is the slowest target, because each run creates and verifies several signatures.
 
 `fuzz_txbuilder` only ran with the simple driver so far, which doesn't look for new branches. A long run with libFuzzer is still missing.
 
-Nothing was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
+`fuzz_wallet` is slow, about 80 inputs per second and process: each one derives more than 200 keys and waits for the disk. The first inputs showed that the wallet accepted a file with a payment to an address that wasn't given out, and would then have given it out as a new one. The wallet never writes such a file. Now it refuses it.
+
+Nothing else was found, because a [security review](../SECURITY_REVIEW.md) had fixed this code before. It lists what such a fuzzer would have found otherwise.
 
 ### Coverage
 
-Lines that were executed by the first 432 inputs. The last row was measured later, with all inputs for the core:
+Lines that were executed by the first 432 inputs. The last three rows were measured later, with all inputs for the core or the wallet:
 
 | File | Lines | File | Lines |
 |---|---|---|---|
@@ -192,6 +216,8 @@ Lines that were executed by the first 432 inputs. The last row was measured late
 | `taproot.c` | 99% | `netspv.c` | 93% |
 | `headersdb_file.c` | 55% | `net.c` | 42% |
 | `txbuilder.c` | 91% | `address.c` | 90% |
+| `logdb.c` | 75% | `store_logdb.c` | 76% |
+| `wallet.c` | 72% | | |
 
 What is missing are mostly functions that don't read foreign data (reading from files, building special outputs, random keys), and error paths that need a missing context. An executed line is not a tested line, so take these numbers only as a hint where nothing has been tested at all.
 
@@ -199,7 +225,7 @@ To repeat the measurement with clang:
 
 ```
 CC=clang CFLAGS="-O0 -g -fprofile-instr-generate -fcoverage-mapping" \
-    cmake -S . -B build-cov -DWITH_FUZZ=ON -DWITH_NET=ON -DCMAKE_BUILD_TYPE=Debug
+    cmake -S . -B build-cov -DWITH_FUZZ=ON -DWITH_NET=ON -DWITH_WALLET=ON -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-cov -j
 LLVM_PROFILE_FILE=tx.profraw build-cov/fuzz_tx -runs=0 fuzz/corpus/tx
 llvm-profdata merge -o tx.profdata tx.profraw
@@ -210,14 +236,15 @@ llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c src/tx_sigha
 
 * **Sockets, timers and DNS** in `net.c`, and the file of the headers database. `fuzz_net` uses neither of them, the unit tests do. A message with 2,000 headers is also too long for a fuzzer.
 * **Downloading single blocks or many of them** (`netblock.c`, `blockscan.c`). They use the same functions as the SPV client for messages, headers, transactions and the merkle root. Only the unit tests check the code around them.
-* **The wallet.** It only gets blocks that the network client has already parsed and checked. SQLite parses its file, and is fuzzed by its own developers.
+* **A wallet in a SQLite file.** SQLite parses it, and is fuzzed by its own developers. Behind that, the wallet uses the same code for both formats.
+* **Blocks for the wallet.** `fuzz_wallet` only adds a simple one. The network client has already parsed and checked those from the network.
 * **libsecp256k1.** It has its own tests and is only used through its public functions.
 * **Timing.** Whether the time of an operation depends on a secret can't be seen with this method.
 * **32-bit and big-endian CPUs.** Nobody has run the targets there yet.
 
 ## Adding a target
 
-1. Write `fuzz/fuzz_<name>.c`, or `net/fuzz/fuzz_<name>.c` for code of `btc_net`, with `LLVMFuzzerInitialize` and `LLVMFuzzerTestOneInput`. Use the format of real data as input, without additional bytes for the fuzzer if possible. Then real data can be used as seeds.
+1. Write `fuzz/fuzz_<name>.c`, or in `net/fuzz/` or `wallet/fuzz/` for code of these parts, with `LLVMFuzzerInitialize` and `LLVMFuzzerTestOneInput`. Use the format of real data as input, without additional bytes for the fuzzer if possible. Then real data can be used as seeds.
 2. Think about what has to be true for every input, and check it with `FUZZ_CHECK`. Without such a check, a target finds memory errors only.
 3. The same input must always do the same: no time, no random numbers, no state that is left behind.
 4. Limit the size of the input if the code is slower than linear.

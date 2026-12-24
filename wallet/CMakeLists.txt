@@ -30,6 +30,10 @@ IF(WITH_SQLITE)
     TARGET_LINK_LIBRARIES(btc_wallet PRIVATE ${SQLITE3})
 ENDIF()
 
+IF(WITH_FUZZ)
+    LIBBTC_ADD_FUZZ_TARGET(wallet btc_wallet)
+ENDIF()
+
 IF(USE_TESTS)
     LIBBTC_ADD_UNIT_TESTS(tests_wallet btc_wallet
         ${PROJECT_SOURCE_DIR}/test/alloc_count.c

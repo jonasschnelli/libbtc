@@ -194,4 +194,6 @@ The wallet has its own tests with this format in [wallet_tests.c](../wallet/test
 
 `tooltests_wallet.py` reads the files of `bitcoin-wallet` with [contrib/logdb.py](../contrib/logdb.py), which was written with this document. It calculates the same blocks, transactions and unspent outputs as the program.
 
+The fuzz target `fuzz_wallet` opens files with any records and right checksums, see [fuzzing.md](fuzzing.md).
+
 Nothing here has pulled the plug of a real computer.

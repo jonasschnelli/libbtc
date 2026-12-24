@@ -1,3 +1,4 @@
 # the inputs for the fuzz targets are binary, never convert line endings
 fuzz/corpus/** binary
 net/fuzz/corpus/** binary
+wallet/fuzz/corpus/** binary

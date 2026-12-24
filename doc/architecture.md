@@ -43,7 +43,7 @@ The core is the product, so it is at the top. Each of the other parts has a dire
 ```
 include/btc/ src/ tools/ test/ fuzz/ bench/      the core and bitcointool
 net/     include/btc/ src/ tools/ test/ fuzz/    btc_net, bitcoin-send-tx and bitcoin-spv
-wallet/  include/btc/ src/ test/                 btc_wallet
+wallet/  include/btc/ src/ test/ fuzz/           btc_wallet
 apps/                                            programs that connect the parts: bitcoin-wallet
 contrib/ doc/                                    for all parts
 ```

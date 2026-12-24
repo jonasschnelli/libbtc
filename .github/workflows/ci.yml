@@ -88,7 +88,7 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_FUZZ=ON
-            tests: 14 # with the 8 fuzz targets, only the inputs in the repository
+            tests: 15 # with the 9 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -393,12 +393,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [tx, script, address, key, taproot, txbuilder, p2p, net]
+        target: [tx, script, address, key, taproot, txbuilder, p2p, net, wallet]
         include: # adds the directory of the part to these targets, the core has none
           - target: p2p
             part: net/
           - target: net
             part: net/
+          - target: wallet
+            part: wallet/
 
     env:
       CC: clang
@@ -413,7 +415,7 @@ jobs:
           sudo apt-get install -y cmake libevent-dev
 
       - name: Configure
-        run: cmake -S . -B build -DWITH_FUZZ=ON -DWITH_NET=ON -DWITH_TOOLS=OFF -DBUILD_TESTING=OFF
+        run: cmake -S . -B build -DWITH_FUZZ=ON -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_TOOLS=OFF -DBUILD_TESTING=OFF
 
       # without it, the targets would only run the inputs once
       - name: Check that libFuzzer is used
