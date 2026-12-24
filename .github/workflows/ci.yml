@@ -87,7 +87,7 @@ jobs:
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
             cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_FUZZ=ON
-            tests: 11 # with the 7 fuzz targets, only the inputs in fuzz/corpus
+            tests: 11 # with the 7 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -227,10 +227,10 @@ jobs:
         run: |
           for std in c99 c11 c17 c2x c++11 c++20; do
             case $std in c++*) language=c++ ;; *) language=c ;; esac
-            for header in include/btc/*.h; do
+            for header in include/btc/*.h net/include/btc/*.h; do
               echo "$std $header"
               echo "#include <btc/$(basename "$header")>" |
-                gcc -x $language -std=$std -pedantic-errors -Iinclude -fsyntax-only -
+                gcc -x $language -std=$std -pedantic-errors -Iinclude -Inet/include -fsyntax-only -
             done
           done
 
@@ -320,8 +320,8 @@ jobs:
       - name: Spend Taproot outputs
         run: BITCOIND=$CORE/bin/bitcoind python3 test/regtest_taproot.py build
 
-  # A short run to find new mistakes early. It starts with the inputs in
-  # fuzz/corpus, see doc/fuzzing.md for how to run it longer.
+  # A short run to find new mistakes early. It starts with the inputs in the
+  # repository, see doc/fuzzing.md for how to run it longer.
   fuzz:
     name: Fuzzing, ${{ matrix.target }}
     runs-on: ubuntu-latest
@@ -330,6 +330,11 @@ jobs:
       fail-fast: false
       matrix:
         target: [tx, script, address, key, taproot, p2p, net]
+        include: # adds the directory of the part to these targets, the core has none
+          - target: p2p
+            part: net/
+          - target: net
+            part: net/
 
     env:
       CC: clang
@@ -357,7 +362,7 @@ jobs:
         run: |
           mkdir new
           build/fuzz_${{ matrix.target }} -max_total_time=120 -timeout=10 -use_value_profile=1 -print_final_stats=1 \
-            new fuzz/corpus/${{ matrix.target }}
+            new ${{ matrix.part }}fuzz/corpus/${{ matrix.target }}
 
       - name: Keep the input of a crash
         if: failure()

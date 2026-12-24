@@ -13,8 +13,8 @@
 #ifndef __LIBBTC_VALIDATION_H__
 #define __LIBBTC_VALIDATION_H__
 
-#include "btc.h"
-#include "chainparams.h"
+#include <btc/btc.h>
+#include <btc/chainparams.h>
 
 LIBBTC_BEGIN_DECL
 

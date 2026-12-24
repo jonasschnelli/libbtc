@@ -9,6 +9,14 @@ SET(CMAKE_C_EXTENSIONS OFF) # -std=c99 instead of -std=gnu99
 
 PROJECT(libbtc VERSION 0.1)
 
+# All libraries and programs are placed directly in the build directory, also those of
+# the subdirectories. The scripts for the tests expect this.
+FOREACH(OUTPUT ARCHIVE LIBRARY RUNTIME)
+    IF(NOT DEFINED CMAKE_${OUTPUT}_OUTPUT_DIRECTORY)
+        SET(CMAKE_${OUTPUT}_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
+    ENDIF()
+ENDFOREACH()
+
 INCLUDE(CTest)
 SET(USE_TESTS ${CMAKE_TESTING_ENABLED})
 OPTION(WITH_TOOLS "build the command line tools" ON)
@@ -20,14 +28,6 @@ OPTION(WITH_FUZZ "build the fuzz targets, see doc/fuzzing.md" OFF)
 SET(LIB_FUZZING_ENGINE "" CACHE STRING "library or flag of a fuzzing engine, empty: libFuzzer of clang if available")
 OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
 SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
-
-IF(WITH_NET)
-    FIND_LIBRARY(LIBEVENT event_core REQUIRED)
-    FIND_PATH(LIBEVENT_INCLUDE_DIR event2/event.h REQUIRED)
-    IF(WIN32)
-        FIND_LIBRARY(LIBEVENT_PTHREADS event_pthreads REQUIRED)
-    ENDIF()
-ENDIF()
 
 # A profile selects the defaults of three settings. Each of them can still be set
 # on its own. doc/benchmarks.md has the measurements behind these values.
@@ -168,6 +168,7 @@ INCLUDE(GNUInstallDirs)
 # build on the core, never the other way round, and don't know each other.
 #   DESCRIPTION, REQUIRES, LIBS_PRIVATE: for the pkg-config file
 #   HEADERS: public headers (installed), SOURCES: source files
+# The paths are relative to the directory of the caller, also in the functions below.
 FUNCTION(LIBBTC_ADD_LIBRARY NAME)
     CMAKE_PARSE_ARGUMENTS(ARG "" "DESCRIPTION;REQUIRES;LIBS_PRIVATE" "HEADERS;SOURCES" ${ARGN})
     ADD_LIBRARY(${NAME} ${ARG_SOURCES})
@@ -185,9 +186,49 @@ FUNCTION(LIBBTC_ADD_LIBRARY NAME)
     SET(exec_prefix "\${prefix}")
     SET(libdir "\${exec_prefix}/${CMAKE_INSTALL_LIBDIR}")
     SET(includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
-    CONFIGURE_FILE(libbtc.pc.in ${CMAKE_CURRENT_BINARY_DIR}/lib${NAME}.pc @ONLY)
-    INSTALL(FILES ${CMAKE_CURRENT_BINARY_DIR}/lib${NAME}.pc
+    CONFIGURE_FILE(${PROJECT_SOURCE_DIR}/libbtc.pc.in ${PROJECT_BINARY_DIR}/lib${NAME}.pc @ONLY)
+    INSTALL(FILES ${PROJECT_BINARY_DIR}/lib${NAME}.pc
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/pkgconfig)
+ENDFUNCTION()
+
+# LIBBTC_ADD_TOOL(<name> <library> <source files>): a command line program
+FUNCTION(LIBBTC_ADD_TOOL NAME LIBRARY)
+    ADD_EXECUTABLE(${NAME} ${ARGN})
+    TARGET_LINK_LIBRARIES(${NAME} PRIVATE ${LIBRARY})
+    # libbtc-config.h
+    TARGET_INCLUDE_DIRECTORIES(${NAME} PRIVATE ${PROJECT_BINARY_DIR})
+    TARGET_COMPILE_DEFINITIONS(${NAME} PRIVATE
+        PACKAGE_NAME="${PROJECT_NAME}"
+        PACKAGE_VERSION="${PROJECT_VERSION}")
+    INSTALL(TARGETS ${NAME} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+ENDFUNCTION()
+
+# LIBBTC_ADD_UNIT_TESTS(<program> <library> <source files>): registered as <library>_tests
+FUNCTION(LIBBTC_ADD_UNIT_TESTS NAME LIBRARY)
+    ADD_EXECUTABLE(${NAME} ${ARGN})
+    # utest.h, for the tests of the other libraries
+    TARGET_INCLUDE_DIRECTORIES(${NAME} PRIVATE ${PROJECT_SOURCE_DIR}/test)
+    # the tests check results with assert(), so never let NDEBUG compile them out
+    TARGET_COMPILE_OPTIONS(${NAME} PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+    TARGET_LINK_LIBRARIES(${NAME} PRIVATE ${LIBRARY})
+    ADD_TEST(NAME ${LIBRARY}_tests COMMAND ${NAME})
+ENDFUNCTION()
+
+# LIBBTC_ADD_FUZZ_TARGET(<name> <library>): fuzz/fuzz_<name>.c, with the inputs in fuzz/corpus/<name>
+FUNCTION(LIBBTC_ADD_FUZZ_TARGET NAME LIBRARY)
+    ADD_EXECUTABLE(fuzz_${NAME} fuzz/fuzz_${NAME}.c)
+    TARGET_INCLUDE_DIRECTORIES(fuzz_${NAME} PRIVATE ${PROJECT_SOURCE_DIR}/fuzz) # fuzz.h
+    IF(LIB_FUZZING_ENGINE)
+        TARGET_LINK_LIBRARIES(fuzz_${NAME} PRIVATE ${LIB_FUZZING_ENGINE})
+    ELSE()
+        TARGET_SOURCES(fuzz_${NAME} PRIVATE ${PROJECT_SOURCE_DIR}/fuzz/standalone.c)
+    ENDIF()
+    TARGET_LINK_LIBRARIES(fuzz_${NAME} PRIVATE ${LIBRARY})
+    IF(USE_TESTS)
+        # regression test: only the inputs that are part of the repository
+        ADD_TEST(NAME fuzz_${NAME}
+            COMMAND fuzz_${NAME} -runs=0 ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${NAME})
+    ENDIF()
 ENDFUNCTION()
 
 # ---- btc: the core, no dependencies ----
@@ -314,34 +355,9 @@ ENDIF()
 
 # ---- btc_net: P2P and SPV client (experimental) ----
 
+# a subdirectory only gets the compiler options and definitions that are set before
 IF(WITH_NET)
-    # libevent_core.pc only exists since libevent 2.1.9, so name the library
-    SET(LIBEVENT_PC_LIBS "-levent_core")
-    IF(WIN32)
-        SET(LIBEVENT_PC_LIBS "-levent_pthreads -levent_core")
-    ENDIF()
-    LIBBTC_ADD_LIBRARY(btc_net
-        DESCRIPTION "Bitcoin P2P and SPV client on top of libbtc (experimental)"
-        REQUIRES "libbtc"
-        LIBS_PRIVATE "${LIBEVENT_PC_LIBS}"
-        HEADERS
-            include/btc/headersdb.h
-            include/btc/headersdb_file.h
-            include/btc/net.h
-            include/btc/netblock.h
-            include/btc/netspv.h
-            include/btc/protocol.h
-            include/btc/validation.h
-        SOURCES
-            src/headersdb_file.c
-            src/net.c
-            src/netblock.c
-            src/netspv.c
-            src/protocol.c
-            src/validation.c
-    )
-    TARGET_INCLUDE_DIRECTORIES(btc_net PUBLIC $<BUILD_INTERFACE:${LIBEVENT_INCLUDE_DIR}>)
-    TARGET_LINK_LIBRARIES(btc_net PUBLIC btc ${LIBEVENT_PTHREADS} ${LIBEVENT})
+    ADD_SUBDIRECTORY(net)
 ENDIF()
 
 # ---- btc_wallet (experimental) ----
@@ -359,24 +375,11 @@ ENDIF()
 # ---- tools ----
 
 IF(WITH_TOOLS)
-    ADD_EXECUTABLE(bitcointool src/tools/bitcointool.c src/tools/bitcointool_help.c src/tools/commontools.c)
-    TARGET_LINK_LIBRARIES(bitcointool PRIVATE btc)
-    SET(TOOLS bitcointool)
-    IF(WITH_NET)
-        ADD_EXECUTABLE(bitcoin-send-tx src/tools/bitcoin-send-tx.c)
-        ADD_EXECUTABLE(bitcoin-spv src/tools/bitcoin-spv.c)
-        TARGET_LINK_LIBRARIES(bitcoin-send-tx PRIVATE btc_net)
-        TARGET_LINK_LIBRARIES(bitcoin-spv PRIVATE btc_net)
-        LIST(APPEND TOOLS bitcoin-send-tx bitcoin-spv)
-    ENDIF()
-    FOREACH(TOOL ${TOOLS})
-        # libbtc-config.h
-        TARGET_INCLUDE_DIRECTORIES(${TOOL} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
-        TARGET_COMPILE_DEFINITIONS(${TOOL} PRIVATE
-            PACKAGE_NAME="${PROJECT_NAME}"
-            PACKAGE_VERSION="${PROJECT_VERSION}")
-        INSTALL(TARGETS ${TOOL} RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-    ENDFOREACH()
+    LIBBTC_ADD_TOOL(bitcointool btc
+        src/tools/bitcointool.c
+        src/tools/bitcointool_help.c
+        src/tools/commontools.c
+    )
 ENDIF()
 
 # ---- benchmarks ----
@@ -399,34 +402,15 @@ ENDIF()
 # ---- fuzzing ----
 
 IF(WITH_FUZZ)
-    SET(FUZZ_TARGETS tx script address key taproot)
-    IF(WITH_NET)
-        LIST(APPEND FUZZ_TARGETS p2p net)
-    ENDIF()
-    FOREACH(FUZZ_TARGET ${FUZZ_TARGETS})
-        ADD_EXECUTABLE(fuzz_${FUZZ_TARGET} fuzz/fuzz_${FUZZ_TARGET}.c)
-        IF(LIB_FUZZING_ENGINE)
-            TARGET_LINK_LIBRARIES(fuzz_${FUZZ_TARGET} PRIVATE ${LIB_FUZZING_ENGINE})
-        ELSE()
-            TARGET_SOURCES(fuzz_${FUZZ_TARGET} PRIVATE fuzz/standalone.c)
-        ENDIF()
-        TARGET_LINK_LIBRARIES(fuzz_${FUZZ_TARGET} PRIVATE btc)
-        IF(USE_TESTS)
-            # regression test: only the inputs that are part of the repository
-            ADD_TEST(NAME fuzz_${FUZZ_TARGET}
-                COMMAND fuzz_${FUZZ_TARGET} -runs=0 ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/${FUZZ_TARGET})
-        ENDIF()
+    FOREACH(FUZZ_TARGET tx script address key taproot)
+        LIBBTC_ADD_FUZZ_TARGET(${FUZZ_TARGET} btc)
     ENDFOREACH()
-    IF(WITH_NET)
-        TARGET_LINK_LIBRARIES(fuzz_p2p PRIVATE btc_net)
-        TARGET_LINK_LIBRARIES(fuzz_net PRIVATE btc_net)
-    ENDIF()
 ENDIF()
 
 # ---- tests ----
 
 IF(USE_TESTS)
-    ADD_EXECUTABLE(tests
+    LIBBTC_ADD_UNIT_TESTS(tests btc
         src/tools/commontools.c
         test/aes_tests.c
         test/alloc_count.c
@@ -451,9 +435,6 @@ IF(USE_TESTS)
         test/utils_tests.c
         test/vector_tests.c
     )
-    # the tests check results with assert(), so never let NDEBUG compile them out
-    TARGET_COMPILE_OPTIONS(tests PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-    TARGET_LINK_LIBRARIES(tests PRIVATE btc)
     # taproot_tests.c calls libsecp256k1 directly, see the comment at the library
     TARGET_COMPILE_DEFINITIONS(tests PRIVATE SECP256K1_STATIC)
     # written by "test/make_taproot_vectors.py --all", has more cases than test/taproot_vectors.h
@@ -462,41 +443,12 @@ IF(USE_TESTS)
         GET_FILENAME_COMPONENT(TAPROOT_VECTORS_PATH "${TAPROOT_VECTORS}" ABSOLUTE)
         TARGET_COMPILE_DEFINITIONS(tests PRIVATE TAPROOT_VECTORS_FILE="${TAPROOT_VECTORS_PATH}")
     ENDIF()
-    ADD_TEST(NAME btc_tests COMMAND tests)
-
-    # each part has its own program, so that the tests of the core don't need the other two
-    IF(WITH_NET)
-        ADD_EXECUTABLE(tests_net
-            test/alloc_count.c
-            test/headersdb_tests.c
-            test/net_tests.c
-            test/netblock_tests.c
-            test/netspv_tests.c
-            test/p2p_test_peer.c
-            test/protocol_tests.c
-            test/test_chain.c
-            test/unittester_net.c
-            test/validation_tests.c
-        )
-        TARGET_COMPILE_OPTIONS(tests_net PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-        TARGET_LINK_LIBRARIES(tests_net PRIVATE btc_net)
-        ADD_TEST(NAME btc_net_tests COMMAND tests_net)
-        IF(UNIX)
-            # connects to random peers on the internet, not registered with ADD_TEST on purpose
-            ADD_EXECUTABLE(livetest test/live_peers.c)
-            TARGET_LINK_LIBRARIES(livetest PRIVATE btc_net)
-        ENDIF()
-    ENDIF()
     IF(WITH_WALLET)
-        ADD_EXECUTABLE(tests_wallet
+        LIBBTC_ADD_UNIT_TESTS(tests_wallet btc_wallet
             test/unittester_wallet.c
             test/wallet_tests.c
         )
-        TARGET_COMPILE_OPTIONS(tests_wallet PRIVATE $<IF:$<C_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-        TARGET_LINK_LIBRARIES(tests_wallet PRIVATE btc_wallet)
-        ADD_TEST(NAME btc_wallet_tests COMMAND tests_wallet)
     ENDIF()
-
     # for regtest_taproot.py, which needs Bitcoin Core
     ADD_EXECUTABLE(regtest_helper test/regtest_helper.c)
     TARGET_LINK_LIBRARIES(regtest_helper PRIVATE btc)

@@ -27,8 +27,8 @@
 #ifndef __LIBBTC_HEADERSDB_FILE_H__
 #define __LIBBTC_HEADERSDB_FILE_H__
 
-#include "btc.h"
-#include "headersdb.h"
+#include <btc/btc.h>
+#include <btc/headersdb.h>
 
 LIBBTC_BEGIN_DECL
 

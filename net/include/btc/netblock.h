@@ -7,11 +7,11 @@
 #ifndef __LIBBTC_NETBLOCK_H__
 #define __LIBBTC_NETBLOCK_H__
 
-#include "block.h"
-#include "btc.h"
-#include "chainparams.h"
-#include "net.h"
-#include "vector.h"
+#include <btc/block.h>
+#include <btc/btc.h>
+#include <btc/chainparams.h>
+#include <btc/net.h>
+#include <btc/vector.h>
 
 LIBBTC_BEGIN_DECL
 

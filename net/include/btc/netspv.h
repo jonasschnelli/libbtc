@@ -27,12 +27,12 @@
 #ifndef __LIBBTC_NETSPV_H__
 #define __LIBBTC_NETSPV_H__
 
-#include "blockchain.h"
-#include "btc.h"
-#include "headersdb.h"
-#include "net.h"
-#include "tx.h"
-#include "vector.h"
+#include <btc/blockchain.h>
+#include <btc/btc.h>
+#include <btc/headersdb.h>
+#include <btc/net.h>
+#include <btc/tx.h>
+#include <btc/vector.h>
 
 LIBBTC_BEGIN_DECL
 

@@ -125,7 +125,7 @@ How it was checked:
 * The unit tests cover every finding. They use peers in the same process, no internet. Of 77 deliberate mistakes in a copy of the code, the tests found 74. The other three only matter after an error of the disk, or only limit an allocation.
 * The calculations (proof of work, difficulty, merkle root) gave the same result as an implementation in Python in 200,000 random comparisons.
 * A sync with the real network: all headers from block 403,201 to 981,342 are valid for the new code, and the blocks of the last hours were downloaded.
-* The fuzz target `fuzz_net`, see [doc/fuzzing.md](doc/fuzzing.md), and `test/live_peers.c` with random peers under ASan.
+* The fuzz target `fuzz_net`, see [doc/fuzzing.md](doc/fuzzing.md), and `net/test/live_peers.c` with random peers under ASan.
 
 ---
 

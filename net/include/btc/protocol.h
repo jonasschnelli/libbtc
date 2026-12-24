@@ -27,10 +27,10 @@
 #ifndef __LIBBTC_PROTOCOL_H__
 #define __LIBBTC_PROTOCOL_H__
 
-#include "btc.h"
-#include "buffer.h"
-#include "cstr.h"
-#include "vector.h"
+#include <btc/btc.h>
+#include <btc/buffer.h>
+#include <btc/cstr.h>
+#include <btc/vector.h>
 
 /* before LIBBTC_BEGIN_DECL: headers of the system don't belong into extern "C" */
 #ifdef _WIN32

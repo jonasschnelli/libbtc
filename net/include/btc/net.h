@@ -27,12 +27,12 @@
 #ifndef __LIBBTC_NET_H__
 #define __LIBBTC_NET_H__
 
-#include "btc.h"
-#include "buffer.h"
-#include "chainparams.h"
-#include "cstr.h"
-#include "protocol.h"
-#include "vector.h"
+#include <btc/btc.h>
+#include <btc/buffer.h>
+#include <btc/chainparams.h>
+#include <btc/cstr.h>
+#include <btc/protocol.h>
+#include <btc/vector.h>
 
 LIBBTC_BEGIN_DECL
 

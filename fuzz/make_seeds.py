@@ -2,12 +2,13 @@
 # Copyright (c) 2026 libbtc developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Writes the seeds, the hand-made inputs a fuzzer starts with, to fuzz/corpus/.
+"""Writes the seeds, the hand-made inputs a fuzzer starts with, to fuzz/corpus/
+and net/fuzz/corpus/, or all of them to the output directory.
 
 Usage: fuzz/make_seeds.py [output directory]
 
 A seed shows the fuzzer a format it would need a long time to guess. This script
-is the readable source of the files with a name in fuzz/corpus/. The files with
+is the readable source of the files with a name in these two. The files with
 40 hexadecimal digits as a name were found by libFuzzer, see doc/fuzzing.md.
 """
 
@@ -348,14 +349,21 @@ streams = {
 }
 
 
+def write(directory, seeds):
+    os.makedirs(directory, exist_ok=True)
+    for name, data in seeds.items():
+        with open(os.path.join(directory, name), "wb") as f:
+            f.write(data)
+
+
 def main():
-    out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "corpus")
-    for target, seeds in [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees),
-                          ("p2p", messages), ("net", streams)]:
-        os.makedirs(os.path.join(out, target), exist_ok=True)
-        for name, data in seeds.items():
-            with open(os.path.join(out, target, name), "wb") as f:
-                f.write(data)
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    core = [("tx", transactions), ("script", scripts), ("address", addresses), ("key", keys), ("taproot", trees)]
+    net = [("p2p", messages), ("net", streams)]
+    for part, targets in [("", core), ("net", net)]:
+        out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, part, "fuzz", "corpus")
+        for target, seeds in targets:
+            write(os.path.join(out, target), seeds)
 
 
 if __name__ == "__main__":

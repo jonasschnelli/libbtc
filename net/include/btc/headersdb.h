@@ -27,10 +27,10 @@
 #ifndef __LIBBTC_HEADERSDB_H__
 #define __LIBBTC_HEADERSDB_H__
 
-#include "blockchain.h"
-#include "btc.h"
-#include "chainparams.h"
-#include "vector.h"
+#include <btc/blockchain.h>
+#include <btc/btc.h>
+#include <btc/chainparams.h>
+#include <btc/vector.h>
 
 LIBBTC_BEGIN_DECL
 

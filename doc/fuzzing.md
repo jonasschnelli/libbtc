@@ -67,7 +67,7 @@ This target also checks more than memory errors. After every message: Is the cha
 
 A *seed* is an input made by hand. It shows the fuzzer a format that would take long to guess. The *corpus* is the collection of all inputs that reach something different.
 
-[fuzz/corpus/](../fuzz/corpus/) contains both:
+[fuzz/corpus/](../fuzz/corpus/), and [net/fuzz/corpus/](../net/fuzz/corpus/) for the targets of `btc_net`, contain both:
 
 * Files with a readable name are seeds. [make_seeds.py](../fuzz/make_seeds.py) writes them, and is the place to read or change them.
 * Files with 40 hexadecimal digits were found by libFuzzer. The name is the SHA1 of the content.
@@ -76,9 +76,9 @@ The inputs that were found are reduced to the smallest set that still reaches ev
 
 ## Regression tests
 
-A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in `fuzz/corpus` once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 432 unusual inputs.
+A build with `-DWITH_FUZZ=ON` adds one test per target to `ctest`. They run every input in the corpus once, which takes about a second. Combined with a sanitizer build, this is a normal unit test with 432 unusual inputs.
 
-Every input that ever caused a crash belongs into this directory, with a name that says what was wrong.
+Every input that ever caused a crash belongs into the corpus, with a name that says what was wrong.
 
 ## In CI
 
@@ -99,7 +99,7 @@ build-fuzz/fuzz_tx -minimize_crash=1 -runs=100000 crash-da...  # make the input 
 1. Find out which one is wrong: the library, or the check in the fuzz target.
 2. If the library is wrong in a way that others could exploit, don't publish the input before the fix.
 3. Fix it, and add a unit test that explains the case.
-4. Add the input to `fuzz/corpus/`, to `make_seeds.py` if it can be written down in a readable form.
+4. Add the input to the corpus, to `make_seeds.py` if it can be written down in a readable form.
 
 ## Without libFuzzer
 
@@ -130,7 +130,7 @@ CC=clang CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" \
 
 A fuzzer that never reports anything is either proof of good code, or broken. To find out, 17 mistakes were built into a copy of the library, one at a time. Each one is a mistake that somebody could really make.
 
-*Replay* means that the input in `fuzz/corpus` alone finds the mistake. libFuzzer ran three times with different random numbers, and without the seeds that were made for these mistakes (Apple M4 Max): for up to 60 seconds without four of the seeds, `fuzz_net` for up to 30 seconds with only three of them.
+*Replay* means that the input in the corpus alone finds the mistake. libFuzzer ran three times with different random numbers, and without the seeds that were made for these mistakes (Apple M4 Max): for up to 60 seconds without four of the seeds, `fuzz_net` for up to 30 seconds with only three of them.
 
 | Target | Mistake | Replay | libFuzzer |
 |---|---|---|---|
@@ -211,11 +211,11 @@ llvm-cov show build-cov/fuzz_tx -instr-profile=tx.profdata src/tx.c
 
 ## Adding a target
 
-1. Write `fuzz/fuzz_<name>.c` with `LLVMFuzzerInitialize` and `LLVMFuzzerTestOneInput`. Use the format of real data as input, without additional bytes for the fuzzer if possible. Then real data can be used as seeds.
+1. Write `fuzz/fuzz_<name>.c`, or `net/fuzz/fuzz_<name>.c` for code of `btc_net`, with `LLVMFuzzerInitialize` and `LLVMFuzzerTestOneInput`. Use the format of real data as input, without additional bytes for the fuzzer if possible. Then real data can be used as seeds.
 2. Think about what has to be true for every input, and check it with `FUZZ_CHECK`. Without such a check, a target finds memory errors only.
 3. The same input must always do the same: no time, no random numbers, no state that is left behind.
 4. Limit the size of the input if the code is slower than linear.
-5. Add the name to `FUZZ_TARGETS` in [CMakeLists.txt](../CMakeLists.txt) and to the job in [ci.yml](../.github/workflows/ci.yml), and seeds to [make_seeds.py](../fuzz/make_seeds.py).
+5. Add it with `LIBBTC_ADD_FUZZ_TARGET` to the [CMakeLists.txt](../CMakeLists.txt) of the same part, and to the job in [ci.yml](../.github/workflows/ci.yml), and seeds to [make_seeds.py](../fuzz/make_seeds.py).
 6. Build a mistake into the library and look if the target finds it.
 
 To add what a long run has found, reduced to the inputs that reach new branches:
