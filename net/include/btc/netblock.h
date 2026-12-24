@@ -10,6 +10,7 @@
 #include <btc/block.h>
 #include <btc/btc.h>
 #include <btc/chainparams.h>
+#include <btc/checkpoints.h>
 #include <btc/net.h>
 #include <btc/vector.h>
 

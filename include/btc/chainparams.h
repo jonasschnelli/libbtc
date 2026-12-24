@@ -59,19 +59,9 @@ typedef struct btc_chainparams_ {
     uint32_t genesis_nonce;
 } btc_chainparams;
 
-typedef struct btc_checkpoint_ {
-    uint32_t height;
-    const char* hash;
-    uint32_t timestamp;
-    uint32_t target;
-} btc_checkpoint;
-
 extern const btc_chainparams btc_chainparams_main;
 extern const btc_chainparams btc_chainparams_test;
 extern const btc_chainparams btc_chainparams_regtest;
-
-// the mainnet checkpoins, needs a fix size
-extern const btc_checkpoint btc_mainnet_checkpoint_array[21];
 
 LIBBTC_END_DECL
 

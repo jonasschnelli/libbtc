@@ -30,6 +30,7 @@
 #include <btc/blockchain.h>
 #include <btc/btc.h>
 #include <btc/chainparams.h>
+#include <btc/checkpoints.h>
 #include <btc/vector.h>
 
 LIBBTC_BEGIN_DECL

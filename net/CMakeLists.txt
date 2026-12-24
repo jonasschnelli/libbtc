@@ -15,6 +15,7 @@ LIBBTC_ADD_LIBRARY(btc_net
     REQUIRES "libbtc"
     LIBS_PRIVATE "${LIBEVENT_PC_LIBS}"
     HEADERS
+        include/btc/checkpoints.h
         include/btc/headersdb.h
         include/btc/headersdb_file.h
         include/btc/net.h
@@ -23,6 +24,7 @@ LIBBTC_ADD_LIBRARY(btc_net
         include/btc/protocol.h
         include/btc/validation.h
     SOURCES
+        src/checkpoints.c
         src/headersdb_file.c
         src/net.c
         src/netblock.c

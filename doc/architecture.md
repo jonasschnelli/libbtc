@@ -330,6 +330,7 @@ These changes only concern `libbtc_net`:
 | `bitcoin-spv` and the SPV client printed blocks to stdout | Only `bitcoin-spv` does. The library writes nothing except for the log |
 | `<btc/headersdb_file.h>` contained the functions of the database | Only `btc_headers_db_interface_file`. The interface in `headersdb.h` has changed (a backend of your own also needs `get_hash`), the file format hasn't |
 | Up to three times `desired_amount_connected_nodes` stayed connected | The surplus is closed as soon as enough nodes have completed the handshake. These nodes are used again if another one fails |
+| `btc_checkpoint` and `btc_mainnet_checkpoint_array` were in `<btc/chainparams.h>` and `libbtc` | In `<btc/checkpoints.h>` and `libbtc_net` |
 | `NULLHASH`, `MSG_TYPE_MASK` | Removed |
 | `bitcoin-spv --timeout` had no effect | Removed |
 
