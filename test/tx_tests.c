@@ -17,7 +17,7 @@
 #include <btc/script.h>
 #include <btc/serialize.h>
 #include <btc/utils.h>
-#include "../src/tools/commontools.h"
+#include "../tools/commontools.h"
 #include "alloc_count.h"
 #include "utest.h"
 

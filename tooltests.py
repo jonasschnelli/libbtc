@@ -208,7 +208,7 @@ def test_help():
     check(tool(code=1).startswith("Version: "), "no version without a command")
 
     # all commands of the source code, except for an old name
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "src", "tools", "bitcointool.c")) as f:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "tools", "bitcointool.c")) as f:
         commands = set(re.findall(r'strcmp\(cmd, "(\w+)"\)', f.read())) - {"p2pkhaddrfrompub"}
     listed = re.findall(r"^  (\w+)  +[A-Z]", overview, re.M)
     check(sorted(commands) == sorted(listed), "commands: %s, in the help: %s" % (sorted(commands), sorted(listed)))

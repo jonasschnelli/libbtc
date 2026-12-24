@@ -31,7 +31,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../src/tools/commontools.h"
+#include "../tools/commontools.h"
 #include "utest.h"
 
 static cstring* cstr_from_hex(const char* hex)

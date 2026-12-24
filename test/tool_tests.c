@@ -9,7 +9,7 @@
 
 #include <btc/utils.h>
 
-#include "../src/tools/commontools.h"
+#include "../tools/commontools.h"
 #include "utest.h"
 
 void test_tool(void)
