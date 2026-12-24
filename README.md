@@ -172,7 +172,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `CMAKE_BUILD_TYPE`  | `RelWithDebInfo` / `MinSizeRel` | `Debug`, `Release`, `RelWithDebInfo` or `MinSizeRel` |
 | `ECMULT_WINDOW_SIZE` | `15` / `4`      | Size of the table for verifying signatures, 2 (128 bytes) to 15 (1 MiB) |
 | `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |
-| `RANDOM_DEVICE`     | `/dev/urandom`   | Device to read random data from                                     |
+| `RANDOM_DEVICE`     |                  | Device to read random data from, instead of asking the operating system |
 | `WITH_BENCH`        | `OFF`            | Build `bench_btc`, which measures speed and memory, see [doc/benchmarks.md](doc/benchmarks.md) |
 | `WITH_FUZZ`         | `OFF`            | Build the fuzz targets, see [doc/fuzzing.md](doc/fuzzing.md)        |
 | `WITH_SHA256_HW`    | `ON`             | Use the SHA256 instructions of arm64 and x86_64 CPUs, detected at runtime |

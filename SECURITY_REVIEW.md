@@ -25,15 +25,9 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 
 ### 0.1 Still open in the core
 
-* **Random numbers come from a device file (`/dev/urandom`), not from a function of the system.** This is secure on a running PC or server, but there are two gaps:
-  * On Linux, `/dev/urandom` can answer during early boot before the kernel has enough entropy, and libbtc doesn't notice. This matters for embedded devices and for virtual machines that create a key during their first boot. The keys could be predictable.
-  * [random.c](src/random.c) doesn't check that the file is a device. In a badly set up chroot or container it could be a normal file with fixed content.
-
-  Planned fix: `getrandom()` on Linux, `getentropy()` on macOS, the BSDs and WASI, and `BCryptGenRandom` on Windows, because `CryptGenRandom` is deprecated (but still secure). Read a device file only where these don't exist or if `RANDOM_DEVICE` is set, and check that it is a device. Until then, applications that create keys during early boot should provide their own source with `btc_rnd_set_mapper`.
 * The library exits the process when it runs out of memory, and the `ser_*` functions cannot report a failed append (this matters only with a custom allocator that returns NULL).
 * `utils_uint8_to_hex` and `utils_hex_to_uint8` use static buffers: not thread-safe, and they keep the last value until `utils_clear_buffers` is called.
 * `utils_hex_to_bin` and `utils_bin_to_hex` do not know the size of the output buffer. The `btc_pubkey_getaddr_*` functions expect `BTC_ADDRESS_MAX_SIZE` (100) bytes.
-* `btc_tx_in_copy` leaks an existing script or witness of the destination, and `btc_tx_out_copy` an existing script.
 * The wallet unit test is still disabled. Only the version of the wallet file is tested.
 
 ### 0.2 API and behaviour changes
@@ -368,7 +362,7 @@ For every red node, `r->left` is `pointer | 1`. The recursion dereferences a mis
 **Fix:** use `tdestroy()` where it exists (glibc), or use the project's own `red_black_tree.c`, or keep a separate list of owned objects. Never depend on libc's internal node layout.
 
 ### H-12 RNG failures are invisible in release builds
-> **Status: ✅ Fixed.** Unbuffered read loop, failure is returned, wiped and checked by all core callers. It still reads `/dev/urandom` instead of using the functions recommended below, see [0.1](#01-still-open-in-the-core)
+> **Status: ✅ Fixed.** Unbuffered read loop, failure is returned, wiped and checked by all core callers. Since then, it also uses `getrandom`, `getentropy` or `BCryptGenRandom`, as recommended below. They wait until the system has enough entropy after booting. A device is only read if `RANDOM_DEVICE` is set, or if the system has none of these functions, and only after a check that it is a device
 
 **Where:** [random.c:98-106](https://github.com/libbtc/libbtc/blob/92c44b2050/src/random.c#L98-L106), [commontools.c:82](https://github.com/libbtc/libbtc/blob/92c44b2050/src/commontools.c#L82), [ecc_libsecp256k1.c:13-30](https://github.com/libbtc/libbtc/blob/92c44b2050/src/ecc_libsecp256k1.c#L13-L30)
 

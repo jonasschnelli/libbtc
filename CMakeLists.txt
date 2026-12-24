@@ -33,7 +33,7 @@ OPTION(WITH_BENCH "build bench_btc, which measures speed and memory" OFF)
 OPTION(WITH_FUZZ "build the fuzz targets, see doc/fuzzing.md" OFF)
 SET(LIB_FUZZING_ENGINE "" CACHE STRING "library or flag of a fuzzing engine, empty: libFuzzer of clang if available")
 OPTION(WITH_SHA256_HW "use the SHA256 instructions of the CPU if available" ON)
-SET(RANDOM_DEVICE "/dev/urandom" CACHE STRING "set the device to read random data from")
+SET(RANDOM_DEVICE "" CACHE STRING "device to read random data from, empty: ask the operating system")
 
 # A profile selects the defaults of three settings. Each of them can still be set
 # on its own. doc/benchmarks.md has the measurements behind these values.
@@ -95,6 +95,7 @@ MESSAGE(STATUS "")
 
 INCLUDE(CheckCSourceCompiles)
 INCLUDE(CheckCCompilerFlag)
+INCLUDE(CheckIncludeFile)
 
 # warnings, some CI jobs turn them into errors with CMAKE_COMPILE_WARNING_AS_ERROR
 FOREACH(WARNING_FLAG -Wall -Wextra -Wstrict-prototypes)
@@ -275,8 +276,13 @@ SET(SECP256K1
 # like its own build does
 SET_SOURCE_FILES_PROPERTIES(${SECP256K1} PROPERTIES COMPILE_OPTIONS -Wno-unused-function)
 
+IF(WIN32)
+    SET(BTC_PC_LIBS "-lbcrypt") # random numbers
+ENDIF()
+
 LIBBTC_ADD_LIBRARY(btc
     DESCRIPTION "Bitcoin keys, addresses, scripts, transactions and signing"
+    LIBS_PRIVATE "${BTC_PC_LIBS}"
     HEADERS
         include/btc/address.h
         include/btc/base58.h
@@ -346,9 +352,39 @@ SET(SECP256K1_DEFINITIONS
     ${ECMULT_GEN_DEFINITIONS}
     SECP256K1_NO_API_VISIBILITY_ATTRIBUTES
     SECP256K1_STATIC)
-TARGET_COMPILE_DEFINITIONS(btc PRIVATE
-    ${SECP256K1_DEFINITIONS}
-    RANDOM_DEVICE="${RANDOM_DEVICE}")
+TARGET_COMPILE_DEFINITIONS(btc PRIVATE ${SECP256K1_DEFINITIONS})
+
+# Where random.c gets random numbers from. Without any of the functions, it reads /dev/urandom.
+IF(WIN32)
+    TARGET_LINK_LIBRARIES(btc PRIVATE bcrypt)
+ELSEIF(RANDOM_DEVICE)
+    TARGET_COMPILE_DEFINITIONS(btc PRIVATE RANDOM_DEVICE="${RANDOM_DEVICE}")
+ELSE()
+    CHECK_C_SOURCE_COMPILES("
+        #define _DEFAULT_SOURCE 1
+        #include <sys/random.h>
+        int main(void) { char c; return getrandom(&c, 1, 0) != 1; }
+        " HAVE_GETRANDOM)
+    # it is in one of the two headers, or in both
+    CHECK_INCLUDE_FILE(sys/random.h HAVE_SYS_RANDOM_H)
+    IF(HAVE_SYS_RANDOM_H)
+        SET(CMAKE_REQUIRED_DEFINITIONS -DHAVE_SYS_RANDOM_H)
+    ENDIF()
+    CHECK_C_SOURCE_COMPILES("
+        #define _DEFAULT_SOURCE 1
+        #include <unistd.h>
+        #ifdef HAVE_SYS_RANDOM_H
+        #include <sys/random.h>
+        #endif
+        int main(void) { char c; return getentropy(&c, 1); }
+        " HAVE_GETENTROPY)
+    UNSET(CMAKE_REQUIRED_DEFINITIONS)
+    FOREACH(DEFINITION HAVE_GETRANDOM HAVE_GETENTROPY HAVE_SYS_RANDOM_H)
+        IF(${DEFINITION})
+            TARGET_COMPILE_DEFINITIONS(btc PRIVATE ${DEFINITION}=1)
+        ENDIF()
+    ENDFOREACH()
+ENDIF()
 
 # SHA256 with CPU instructions, the implementation is selected at runtime.
 # Only these files are compiled with the additional flags.

@@ -76,7 +76,7 @@ A library that should run on small devices and inside other programs has to be m
 | Purpose | Functions | Comment |
 |---|---|---|
 | Memory | `malloc`, `calloc`, `realloc`, `free` | Can be replaced with `btc_mem_set_mapper` |
-| Random numbers | `open`, `read`, `close` | Only reads `RANDOM_DEVICE`. Can be replaced with `btc_rnd_set_mapper` |
+| Random numbers | `getrandom`, `getentropy` or `BCryptGenRandom` | Without these functions, or if the option `RANDOM_DEVICE` is set, it reads a device with `open`, `fstat`, `read` and `close`. Can be replaced with `btc_rnd_set_mapper` |
 | Strings and memory blocks | `memcpy`, `memcmp`, `strlen`, ... | |
 | Out of memory | `fprintf`, `exit` | See below |
 | Errors in the use of libsecp256k1 | `fprintf`, `abort` | Only after a bug in the caller or broken hardware |
@@ -104,7 +104,7 @@ libbtc is written in C99 and compiled without compiler extensions (`-std=c99`). 
 | FreeBSD | The core is tested in CI |
 | WebAssembly (WASI) | The core is tested in CI, see below |
 | NetBSD, OpenBSD | Only compiled, not tested. NetBSD has no `getopt_long_only`, so build with `-DWITH_TOOLS=OFF` there |
-| Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open` and `read`, even if the application provides its own random numbers and allocator. Without an operating system, they can be empty functions that return an error |
+| Microcontrollers | Not supported yet. [random.c](../src/random.c) needs `open`, `fstat` and `read`, even if the application provides its own random numbers and allocator. Without an operating system, they can be empty functions that return an error |
 
 In CI, the wallet is compiled on Linux, macOS, Windows and FreeBSD, but hardly tested: only the version of its file is checked, because `test_wallet` is disabled in [unittester_wallet.c](../wallet/test/unittester_wallet.c).
 
@@ -127,25 +127,15 @@ cmake --build build-wasm -j
 ctest --test-dir build-wasm --output-on-failure
 ```
 
-A browser has no `/dev/urandom`. Without random numbers, `btc_ecc_start` returns `false`. So the application has to provide them **before** it calls `btc_ecc_start`:
+The random numbers come from `getentropy`, which the runtime has to provide: the function `random_get` of WASI. If it is missing, `btc_ecc_start` returns `false`. The application can use a source of its own **before** it calls `btc_ecc_start`:
 
 ```c
-#define _DEFAULT_SOURCE 1 /* for getentropy with -std=c99 */
-#include <unistd.h>
-
 static void random_init(void) {}
 
 static bool random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
 {
     (void)update_seed;
-    while (len > 0) {
-        const uint32_t part = len < 256 ? len : 256; /* the limit of getentropy */
-        if (getentropy(buf, part) != 0)
-            return false;
-        buf += part;
-        len -= part;
-    }
-    return true;
+    return my_random_function(buf, len); /* true only if all bytes are random */
 }
 
 const btc_rnd_mapper mapper = {random_init, random_bytes};
@@ -365,6 +355,7 @@ These changes break the API or the build of an application. They are collected f
 | `BTC_MIN`, `BTC_MAX`, `VARINT_LEN`, `MAX_SCRIPT_SIZE`, `OP_SMALLINTEGER`, `OP_PUBKEYS`, `OP_PUBKEYHASH`, `OP_PUBKEY` | Removed, nothing used them |
 | Shared libraries also exported internal functions and those of libsecp256k1 | They only export the functions of the public headers. Link to libsecp256k1 if you use it. On Windows, an application that uses the DLL needs `-DLIBBTC_SHARED`, which CMake and pkg-config add. The address of `btc_chainparams_main` isn't a constant then, so it can't be used in the initializer of a `static` variable |
 | `ser_varlen` and `btc_ripemd160` took an `uint32_t`, `btc_pubkey_verify_sig` an `int` | `uint64_t` and `size_t`. Longer values were cut off before |
+| Random numbers came from the device `/dev/urandom` | They come from a function of the system. An existing build directory keeps using the device until you pass `-DRANDOM_DEVICE=`. Windows needs `-lbcrypt` instead of `-ladvapi32` |
 | `cstr_compare` compared signed bytes on some platforms | It always compares unsigned bytes, like `memcmp` |
 | `btc_script_op_free` only freed the data of an operation | It frees the operation too, like all other functions with this name. `NULL` is allowed |
 | `btc_tx_in_copy` and `btc_tx_out_copy` leaked the old content of the destination | They free it, so the destination has to be initialized, for example with `btc_tx_in_new` or zeros |

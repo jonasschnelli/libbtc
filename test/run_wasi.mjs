@@ -7,8 +7,8 @@
 
      node --no-warnings test/run_wasi.mjs program.wasm [arguments]
 
-   The program can use the files in the current directory, and /dev for random
-   numbers. A browser doesn't have /dev, see "Platforms" in doc/architecture.md. */
+   The program can use the files in the current directory, and /dev, which only
+   the tests need. */
 
 import { readFileSync } from "node:fs";
 import { WASI } from "node:wasi";
