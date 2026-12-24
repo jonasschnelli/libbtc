@@ -37,11 +37,12 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
 | Command | What it does |
 |---|---|
 | `create` | Makes a new wallet, with a [password](#the-password) if you want. It never overwrites a file |
-| `checkpassword` | Tests if you still know the password. No other command needs it |
+| `checkpassword` | Tests if you still know the password, and if somebody has [changed the file](#verify-an-address). No other command needs the password, except with `--verify` |
 | `sync` | Gets the headers of the block chain, and all blocks since the last sync |
 | `getbalance` | The total balance, up to the block of the last sync |
-| `getnewaddress` | The next address that was never used |
-| `listaddresses` | All addresses, with the amount that each one has received |
+| `getnewaddress` | The next address that was never used. `--verify` and `--details` are possible |
+| `listaddresses` | All addresses, with the amount that each one has received. `--verify` and `--details` are possible |
+| `addressinfo <address>` | The type, the path and the received amount of one address, old or new. An error if it doesn't belong to the wallet. `--verify` is possible |
 | `listunspent` | The outputs that aren't spent |
 | `listtransactions` | All transactions, also those that only spend |
 
@@ -56,6 +57,31 @@ Up to block 981398 (2026-12-24 05:37:49 UTC)
   ```
 * **In scripts:** results go to stdout, messages and errors to stderr. The exit code is 1 after an error.
 * Bitcoin Core also has a program with the name `bitcoin-wallet`. Only one of them can be in the same directory.
+
+### Verify an address
+
+The public key in the file isn't encrypted, so somebody who can write to the file could replace it. Then `getnewaddress` prints an address of the attacker. With `--verify`, the program asks for the password and compares the addresses with the master key. If something is wrong, it prints no address. This is a good idea before somebody pays a larger amount:
+
+```
+$ ./bitcoin-wallet getnewaddress --verify
+Password:
+The address is verified
+bc1qa33jmm7veu732kdz42ury2dkpe7zkjrnzehgwv
+```
+
+`listaddresses --verify` does the same for all addresses. **For an address that you have already given to somebody, use `addressinfo --verify`.** If the file was changed at that time and restored later, the wallet is right again, but this address still belongs to the attacker:
+
+```
+$ ./bitcoin-wallet addressinfo --verify bc1qr583w2swedy2acd7rung055k8t3n7udp7vyzyg
+Password:
+Error: bc1qr583w2swedy2acd7rung055k8t3n7udp7vyzyg isn't one of the first 101 addresses of wallet.db
+Don't use it. It only belongs to you if a newer copy of the file has given it out
+```
+
+* `--details` adds the type and the path of the key to each line, for example `P2WPKH  m/84h/0h/0h/0/5`. `addressinfo` always prints them.
+* `addressinfo` also knows the next 100 addresses, which another copy of the file could have given out. Then it prints a warning.
+* A wallet without a password can't be verified, because somebody could have replaced its key too. `--verify` is an error then.
+* `--verify` doesn't help if there is malware on the computer. It could change what is on the screen, and record the password.
 
 ## Keys and addresses
 
@@ -74,8 +100,8 @@ A password encrypts the master key. It is optional, because a lost password mean
 * **Only printable ASCII characters are allowed.** The same letter with an accent can be stored in different ways, so a password that is typed on another computer could be a different one.
 * **A new wallet is tested:** `create` decrypts the key once and compares it with the addresses. If that fails, for example because of defective memory, there is an error and no file.
 * **A changed file is only noticed when the password is used.** Somebody who can write to the file could replace the public key, and get all payments to new addresses. `checkpassword` and `btc_wallet_get_master_key` derive the account again and compare it. They also refuse a password if the key in the file isn't encrypted, because the whole wallet could have been replaced.
-  * All other commands work without the password, so they can't notice it. `getnewaddress` would print an address of the attacker, and `getbalance` would show the payments to it.
-  * `checkpassword` only tests the file as it is now, not the addresses from before.
+  * All commands without `--verify` work without the password, so they can't notice it. `getnewaddress` would print an address of the attacker, and `getbalance` would show the payments to it. See [Verify an address](#verify-an-address).
+  * `checkpassword` only tests the file as it is now, not the addresses from before. `addressinfo --verify` tests one of them.
   * Without a password, the wallet compares the key and the addresses whenever it is opened. That doesn't help if both were replaced.
 * The password can't be changed, and an existing wallet can't be encrypted later. Create a new wallet for this.
 
@@ -122,4 +148,4 @@ Only the master key is irreplaceable. The rest can be found again in the blocks.
 
 The unit tests compare the wallet with a simple second implementation, after each of 250 random steps: blocks with payments, reorganizations, and closing and opening the file. They also open damaged files and copies from the middle of a transaction. They try wrong passwords, and change every part of an encrypted key. Of 40 deliberate mistakes in a copy of the code, the tests found all.
 
-`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key.
+`apps/spv-wallet/test/tooltests_wallet.py` tests the program with a node that is written in Python, as part of `ctest`. For `--verify`, it replaces the public key or the whole wallet, takes an address, and restores the file. It also types passwords into a terminal, and interrupts the program there. Of 27 deliberate mistakes in the prompt and the commands for the password, it found 26. The other one, Ctrl-Z, was tested by hand. `regtest_wallet.py` in the same directory compares it with Bitcoin Core: 27 payments, 14 spends and 4 reorganizations. After each step, the wallet had the same outputs as the UTXO set of the node, and the same transactions as a wallet of Bitcoin Core with the same master key. At the end, the type, the path and the received amount of all 106 addresses were the same too.

@@ -243,7 +243,7 @@ BITCOIND=bitcoin-32.1/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.p
 
 `regtest_builder.py` does the same with 83 transactions of the transaction builder, 60 of them random. The node also has to calculate the same fee, a size that isn't larger than the one of the builder, and the same dust limits.
 
-`regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core.
+`regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core, and print the same type, path and received amount for each address.
 
 The first two take a few seconds, the last one about a minute. They aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
 

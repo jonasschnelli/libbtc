@@ -141,7 +141,7 @@ It was written again from scratch, on top of SQLite. [doc/wallet.md](doc/wallet.
 
 * **The master key is only encrypted if there is a password (H-3).** Without one, only the permissions of the file protect it, and Windows doesn't get any. This is the default on purpose, because a lost password means lost bitcoins.
 * The password goes through scrypt (N = 2^17, r = 8, p = 1), with a random salt. ChaCha20-Poly1305 encrypts the key with the result. Both are part of the core and give the same results as OpenSSL in random comparisons. The plain text never gets into SQLite, so neither the file nor its journal contains it.
-* **The addresses, transactions and the extended public key of the account aren't encrypted.** They can't be used for spending. If somebody replaces the public key in the file, new addresses belong to them. An unencrypted wallet notices this when it is opened, an encrypted one only when the password is used.
+* **The addresses, transactions and the extended public key of the account aren't encrypted.** They can't be used for spending. If somebody replaces the public key in the file, new addresses belong to them. An encrypted wallet notices this when the password is used: with `checkpassword`, or with the option `--verify` for an address. An unencrypted one notices it when it is opened, but not if the master key was replaced too.
 * scrypt settings in a file that would need more than 1 GB of memory are refused.
 * The wallet trusts the application that gives it the blocks. It only refuses a block that doesn't follow the last one, impossible amounts, and an output that is spent twice.
 * It uses fixed SQL statements with bound parameters. No text of a transaction becomes part of a statement.
