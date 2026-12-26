@@ -1,0 +1,10 @@
+/* changes to doxygen-awesome.css, which stays as it is (version 2.5.0) */
+
+/* the logo contains the name, and is black */
+#projectname { font-size: 0; }
+#projectnumber { font-size: 13px; }
+#projectlogo img { max-height: 44px; }
+
+@media (prefers-color-scheme: dark) {
+    #projectlogo img { filter: invert(1) hue-rotate(180deg); }
+}

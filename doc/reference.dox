@@ -1,0 +1,26 @@
+/* The topics and the examples of the reference on the website. Each public header belongs to a topic with @ingroup.
+   This file only has texts for the website, the reference itself is in the headers */
+
+/** @defgroup tasks Complete tasks
+
+Start here. These functions do everything that is necessary for a task, such as creating an address or a signed
+transaction. They return a btc_error, print nothing and erase private keys, also after an error. */
+
+/** @defgroup blocks Building blocks
+
+For scripts of your own, for other hash types, and for everything with more than one signer. */
+
+/** @defgroup primitives Primitives
+
+Hashes, elliptic curves, encryption, serialization and containers, for protocols that libbtc doesn't know, and the
+interface to the system: memory and random numbers. */
+
+/** @defgroup net_api Network (experimental)
+
+The P2P and SPV client, `libbtc_net`. It is only built with `WITH_NET`, and its API is going to change. See
+@ref architecture "Architecture". */
+
+/** @defgroup wallet_api Wallet (experimental)
+
+`libbtc_wallet`, **not for real funds**. It is only built with `WITH_WALLET`, and its API is going to change. See
+@ref wallet "Wallet". */

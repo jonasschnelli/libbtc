@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<doxygenlayout version="2.0">
+  <!-- the navigation. contrib/docs.py checks that no page of doc/ is missing -->
+  <navindex>
+    <tab type="mainpage" visible="yes" title="Overview"/>
+    <tab type="usergroup" visible="yes" url="[none]" title="Development">
+      <tab type="user" url="@ref doc/architecture.md" title="Architecture"/>
+      <tab type="user" url="@ref doc/regtest-walkthrough.md" title="Walkthrough with Bitcoin Core"/>
+      <tab type="user" url="@ref doc/benchmarks.md" title="Benchmarks and size"/>
+      <tab type="user" url="@ref doc/fuzzing.md" title="Fuzzing"/>
+      <tab type="user" url="@ref doc/code-style.md" title="Code style"/>
+      <tab type="user" url="@ref doc/wallet.md" title="Wallet"/>
+      <tab type="user" url="@ref doc/logdb.md" title="File format of the wallet"/>
+    </tab>
+    <tab type="topics" visible="yes" title="API" intro=""/>
+    <tab type="examples" visible="yes" title="Examples" intro=""/>
+    <tab type="files" visible="yes" title="Index">
+      <tab type="filelist" visible="yes" title="Headers" intro=""/>
+      <tab type="globals" visible="yes" title="Functions, types and macros" intro=""/>
+      <tab type="structlist" visible="yes" title="Structs" intro=""/>
+    </tab>
+  </navindex>
+
+  <!-- a header: the complete text at the top, because it has the rules for all functions -->
+  <file>
+    <briefdescription visible="no"/>
+    <detaileddescription visible="yes" title="Overview"/>
+    <memberdecl>
+      <classes visible="yes" title=""/>
+      <defines visible="yes" title=""/>
+      <typedefs visible="yes" title=""/>
+      <enums visible="yes" title=""/>
+      <functions visible="yes" title=""/>
+      <variables visible="yes" title=""/>
+      <membergroups visible="yes"/>
+    </memberdecl>
+    <memberdef>
+      <defines visible="yes" title=""/>
+      <typedefs visible="yes" title=""/>
+      <enums visible="yes" title=""/>
+      <functions visible="yes" title=""/>
+      <variables visible="yes" title=""/>
+    </memberdef>
+  </file>
+</doxygenlayout>

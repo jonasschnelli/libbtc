@@ -2,3 +2,6 @@
 fuzz/corpus/** binary
 net/fuzz/corpus/** binary
 wallet/fuzz/corpus/** binary
+
+# from other projects
+doc/theme/doxygen-awesome.css linguist-vendored

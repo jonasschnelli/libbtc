@@ -1,0 +1,61 @@
+# The settings of Doxygen for the website, only those that differ from the default. contrib/docs.py runs it, and adds
+# the version and the directory for the output. The paths are relative to the root of the repository.
+
+PROJECT_NAME           = libbtc
+PROJECT_BRIEF          = "A fast, clean and small Bitcoin C library"
+PROJECT_LOGO           = doc/theme/logo.png
+
+# ---- what is on the website ----
+
+# the headers first: with the guides first, version 1.18.0 crashes more often on macOS, see contrib/docs.py
+INPUT                  = include/btc net/include/btc wallet/include/btc README.md doc
+FILE_PATTERNS          = *.md *.dox *.h
+# copies like "taproot 2.md", see find() in contrib/docs.py
+EXCLUDE_PATTERNS       = "* *"
+EXAMPLE_PATH           = examples
+USE_MDFILE_AS_MAINPAGE = README.md
+LAYOUT_FILE            = doc/theme/layout.xml
+# it only has the navigation, everything else is the default
+WARN_LAYOUT_FILE       = NO
+# links to files that aren't on the website go to GitHub, and the constants in comments become links
+FILTER_PATTERNS        = "*.md=python3 contrib/docs.py --filter" "*.h=python3 contrib/docs.py --filter"
+
+# ---- how to read it ----
+
+OPTIMIZE_OUTPUT_FOR_C  = YES
+# the first sentence of a comment is the summary
+QT_AUTOBRIEF           = YES
+JAVADOC_AUTOBRIEF      = YES
+# the same anchors as on GitHub, so links to a section work in both places
+MARKDOWN_ID_STYLE      = GITHUB
+# btc_tx instead of btc_tx_
+TYPEDEF_HIDES_STRUCT   = YES
+# the inline functions in headers
+EXTRACT_STATIC         = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = LIBBTC_API= LIBBTC_BEGIN_DECL= LIBBTC_END_DECL= "LIBBTC_PRINTF_FORMAT(a,b)="
+EXCLUDE_SYMBOLS        = LIBBTC_API LIBBTC_BEGIN_DECL LIBBTC_END_DECL LIBBTC_PRINTF_FORMAT
+FULL_PATH_NAMES        = NO
+STRIP_FROM_PATH        = . include net/include wallet/include
+STRIP_FROM_INC_PATH    = include net/include wallet/include
+
+# ---- everything public needs a comment, see doc/code-style.md ----
+
+QUIET                  = YES
+WARN_AS_ERROR          = FAIL_ON_WARNINGS
+WARN_IF_UNDOCUMENTED   = YES
+# @param is only necessary if the name and the type don't say enough
+WARN_IF_INCOMPLETE_DOC = NO
+
+# ---- how it looks ----
+
+GENERATE_LATEX         = NO
+HTML_EXTRA_STYLESHEET  = doc/theme/doxygen-awesome.css doc/theme/libbtc.css
+HTML_EXTRA_FILES       = doc/theme/logo.png
+# the theme needs it, and switches to dark colors itself
+HTML_COLORSTYLE        = LIGHT
+# in the order of the header, which is the order in which the functions are used
+SORT_MEMBER_DOCS       = NO
+SHOW_INCLUDE_FILES     = NO
+VERBATIM_HEADERS       = NO
