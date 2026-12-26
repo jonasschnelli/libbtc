@@ -64,8 +64,8 @@ jobs:
           - name: Linux, gcc
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON
-            tests: 6
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_EXAMPLES=ON
+            tests: 7
 
           # with all Taproot spends of Bitcoin Core, the repository only has the smallest ones of each kind
           - name: Linux, clang, all Taproot vectors
@@ -79,16 +79,16 @@ jobs:
           - name: Linux, gcc, shared libraries
             os: ubuntu-latest
             cc: gcc
-            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DBUILD_SHARED_LIBS=ON
-            tests: 6
+            cmake_args: -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_EXAMPLES=ON -DBUILD_SHARED_LIBS=ON
+            tests: 7
 
           # on Linux, ASan also reports memory leaks (LeakSanitizer)
           - name: Linux, ASan + UBSan
             os: ubuntu-latest
             cc: gcc
             cflags: -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
-            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_FUZZ=ON
-            tests: 15 # with the 9 fuzz targets, only the inputs in the repository
+            cmake_args: -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_APPS=ON -DWITH_EXAMPLES=ON -DWITH_FUZZ=ON
+            tests: 16 # with the 9 fuzz targets, only the inputs in the repository
 
           - name: Linux, valgrind
             os: ubuntu-latest
@@ -133,8 +133,8 @@ jobs:
           - name: Windows, MinGW-w64 gcc
             os: windows-latest
             cc: gcc
-            cmake_args: -DWITH_WALLET=ON -DWITH_SQLITE=ON
-            tests: 3
+            cmake_args: -DWITH_WALLET=ON -DWITH_SQLITE=ON -DWITH_EXAMPLES=ON
+            tests: 4
             shell: msys2 {0}
 
           # a function without LIBBTC_API is missing in a DLL
@@ -255,13 +255,22 @@ jobs:
 
       - name: Build
         run: |
-          cmake -S . -B build -DWITH_FUZZ=ON -DWITH_BENCH=ON
+          cmake -S . -B build -DWITH_FUZZ=ON -DWITH_BENCH=ON -DWITH_EXAMPLES=ON
           cmake --build build -j 4
 
       - name: Tests
         run: |
-          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 10
+          ctest --test-dir build -N | grep 'Total Tests:' | grep -w 11
           ctest --test-dir build -V -j 2 --timeout 600
+
+      # the commands of doc/getting-started.md
+      - name: Install, and compile the first program
+        run: |
+          sudo cmake --install build
+          cp examples/first_program.c "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP"
+          cc first_program.c $(pkg-config --cflags --libs libbtc) -o first_program
+          ./first_program | diff "$GITHUB_WORKSPACE/examples/first_program.txt" -
 
   # An application can use any of these standards. The library itself is C99.
   headers:
