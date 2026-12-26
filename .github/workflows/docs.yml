@@ -1,0 +1,70 @@
+name: Documentation
+
+# doc/code-style.md explains how the documentation is made. Building the website is also the check
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Comments, examples and links
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      # of the package for Linux. It belongs to the version in contrib/docs.py
+      DOXYGEN_SHA256: 14fa81bdc34171edb5f1f02b1d60e74802f0439b77fa44e592565d517d72df90
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Get Doxygen
+        run: |
+          version=$(contrib/docs.py --version)
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/doxygen.tar.gz" \
+            "https://github.com/doxygen/doxygen/releases/download/Release_${version//./_}/doxygen-$version.linux.bin.tar.gz"
+          echo "$DOXYGEN_SHA256  $RUNNER_TEMP/doxygen.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/doxygen.tar.gz" -C "$RUNNER_TEMP"
+          echo "DOXYGEN=$RUNNER_TEMP/doxygen-$version/bin/doxygen" >> "$GITHUB_ENV"
+
+      - name: Check the documentation and build the website
+        run: contrib/docs.py --check
+
+      # to look at the result of a pull request, and for the job below
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/docs/html
+
+  # needs Settings, Pages, Source: GitHub Actions
+  publish:
+    name: Publish the website
+    if: github.repository == 'libbtc/libbtc' && github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    # only this job may change the website
+    permissions:
+      pages: write
+      id-token: write
+
+    # never two at the same time, and never stop one that has started
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: deployment

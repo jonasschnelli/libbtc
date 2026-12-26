@@ -130,7 +130,7 @@ Put an empty line between these blocks. If the order inside a block matters, add
 ### Comments
 
 * Explain why, not what. The code already says what it does.
-* `//!` in front of a function in a public header: what it does, when it fails and who frees the result.
+* `//!` for everything in a public header. It becomes the reference on the website, see [Documentation](#documentation).
 * `/* */` or `//` for everything else, the same as in the rest of the file.
 
 ### Compiler warnings
@@ -150,3 +150,63 @@ See [Rules for portable code](architecture.md#rules-for-portable-code).
 ### New files
 
 New files start with the short license header, as in [taproot.h](../include/btc/taproot.h). Headers have an include guard, and `LIBBTC_BEGIN_DECL` and `LIBBTC_END_DECL` for C++.
+
+## Documentation
+
+Each fact has one source in this repository, and the [website](https://libbtc.github.io/libbtc/) is made from it:
+
+| Content | Source |
+|---|---|
+| What a function does | Its comment in the public header |
+| How to do something | A guide in `doc/`, which GitHub also shows |
+| Code in a guide | A program in [examples/](../examples), which is compiled and tested |
+
+`contrib/docs.py` copies the code into the guides, checks everything, and builds the website in `build/docs/html`. It needs Python and [Doxygen](https://www.doxygen.nl) (`brew install doxygen`). CI uses the version that `contrib/docs.py --version` prints. A new version means a new checksum in [docs.yml](../.github/workflows/docs.yml), too.
+
+### What to do after a change
+
+| Change | What to do | If you forget it |
+|---|---|---|
+| New public function | Write a comment | CI fails |
+| New public header | A comment with `@file` and `@ingroup`, the topics are in [reference.dox](reference.dox) | CI fails |
+| Changed API | Adapt the examples, run `contrib/docs.py` | CI fails |
+| New example | Add it to `CMakeLists.txt` and to [reference.dox](reference.dox), and create its output with `test_examples.py --update` | CI fails |
+| New guide | Add it to the navigation, [layout.xml](theme/layout.xml) | CI fails |
+| Changed output of `bitcointool` | Adapt [tools.md](tools.md) | `ctest` fails |
+| Existing applications don't compile any more, or work differently | Add a line to [migration.md](migration.md) | Only a review finds it |
+| A function works differently, but looks the same | Change its comment | Only a review finds it |
+
+### Comments in public headers
+
+```c
+//! Parse a transaction, with or without witnesses.
+//!
+//! @param tx_out free it with btc_tx_free(), `NULL` after an error
+//! @return BTC_ERR_INVALID_DATA: not hexadecimal, not a transaction, or there is something behind it
+LIBBTC_API btc_error btc_tx_from_hex(const char* hex, btc_tx** tx_out);
+```
+
+* The first sentence is the summary for lists. Say what the function does, not how.
+* `@param` only if the name and the type don't say enough: the size of a buffer, the byte order, whether `NULL` is allowed, who frees it.
+* `@return` if the function can fail in a way that isn't obvious, and what is in the outputs then.
+* A field or a value of an enum has its comment behind it: `//!<`.
+* Rules that all functions of a header have in common belong to the text at its beginning, the one with `@file`.
+* Check every statement in the code. A wrong comment is worse than none.
+
+### Code in guides
+
+Put a mark before and after the code in the example, here `/* [pay] */`:
+
+```c
+/* [pay] */
+static btc_error pay(const btc_key* key)
+/* [pay] */
+```
+
+In the guide, a comment says where the next code block comes from. `contrib/docs.py` fills it, so never change the code in the guide:
+
+    <!-- snippet: examples/create_tx.c pay -->
+    ```c
+    ```
+
+Without the name at the end, it is the complete file, for example the output of a program in `examples/create_tx.txt`.
