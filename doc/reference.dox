@@ -24,3 +24,16 @@ The P2P and SPV client, `libbtc_net`. It is only built with `WITH_NET`, and its 
 
 `libbtc_wallet`, **not for real funds**. It is only built with `WITH_WALLET`, and its API is going to change. See
 @ref wallet "Wallet". */
+
+/* The comment at the beginning of each example says what it shows. They are in the order of the website */
+
+/** @example first_program.c */
+/** @example keys_addresses.c */
+/** @example hd_wallet.c */
+/** @example create_tx.c */
+/** @example decode_tx.c */
+/** @example sign_inputs.c */
+/** @example taproot_scripts.c */
+/** @example sign_verify.c */
+/** @example encrypt.c */
+/** @example custom_system.c */
