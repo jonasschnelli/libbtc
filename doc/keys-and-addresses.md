@@ -1,0 +1,178 @@
+# Keys and addresses
+
+A private key is a number. The public key is calculated from it, and the address from the public key. There is no way back. Who knows the private key can spend the bitcoins, so an application that only shows addresses shouldn't have it.
+
+## A single key
+
+A new key, as the text that wallets import (WIF):
+
+<!-- snippet: examples/keys_addresses.c new_key -->
+```c
+/* A new key. Whoever knows its text can spend everything, so an application shouldn't print it without a reason */
+static bool new_key(char* wif, size_t wif_size)
+{
+    btc_key key;
+    bool ok = btc_privkey_gen(&key) &&
+              btc_privkey_encode_wif(&key, &btc_chainparams_main, wif, &wif_size);
+    btc_privkey_cleanse(&key);
+    return ok;
+}
+```
+
+A key can have several addresses, one of each type:
+
+<!-- snippet: examples/keys_addresses.c addresses -->
+```c
+/* All addresses of one key */
+static bool print_addresses(const char* wif)
+{
+    static const btc_address_type types[] = {BTC_ADDRESS_P2PKH, BTC_ADDRESS_P2SH_P2WPKH, BTC_ADDRESS_P2WPKH, BTC_ADDRESS_P2TR};
+    btc_key key;
+    btc_pubkey pubkey;
+    char address[BTC_ADDRESS_MAX_SIZE];
+
+    bool ok = btc_privkey_decode_wif(wif, &btc_chainparams_main, &key) && btc_pubkey_from_key(&key, &pubkey);
+    btc_privkey_cleanse(&key); /* the public key is enough from here on */
+
+    for (size_t i = 0; ok && i < sizeof(types) / sizeof(types[0]); i++) {
+        ok = btc_address_from_pubkey(&pubkey, types[i], &btc_chainparams_main, address, sizeof(address)) == BTC_OK;
+        if (ok)
+            printf("%s\n", address);
+    }
+    return ok;
+}
+```
+
+| Type | Starts with | Use it |
+|---|---|---|
+| `BTC_ADDRESS_P2WPKH` | `bc1q` | Usually. Almost all wallets can pay to it |
+| `BTC_ADDRESS_P2TR` | `bc1p` | For Taproot, see [Taproot](taproot.md). It is the cheapest one to spend |
+| `BTC_ADDRESS_P2SH_P2WPKH` | `3` | For senders that don't know SegWit |
+| `BTC_ADDRESS_P2PKH` | `1` | Only for existing keys, because it is the most expensive one to spend |
+
+* WIFs of uncompressed keys are refused. They are mostly from the first years of Bitcoin and have other addresses.
+* The address doesn't show which key it belongs to. A wallet has to remember the type and the path of each key.
+
+## HD wallets
+
+A wallet needs a new address for each payment. With BIP32, all keys come from a single master key, so one backup is enough. `btc_hdnode_generate` creates a new master key. `btc_hdnode_from_seed` calculates it from a seed, for example from the words of a backup:
+
+<!-- snippet: examples/hd_wallet.c seed -->
+```c
+/* The master key of BIP39 words. libbtc has no list of words: it can't create them, and it can't check them. A wallet that
+   doesn't need words can use btc_hdnode_generate */
+static bool master_from_words(const char* words, btc_hdnode* master)
+{
+    static const char* salt = "mnemonic"; /* a passphrase would follow here */
+    uint8_t seed[64];
+    bool ok = btc_pbkdf2_hmac_sha512((const uint8_t*)words, strlen(words), (const uint8_t*)salt, strlen(salt), 2048, seed, sizeof(seed)) &&
+              btc_hdnode_from_seed(seed, sizeof(seed), master);
+    btc_mem_zero(seed, sizeof(seed));
+    return ok;
+}
+```
+
+**This function doesn't notice a typing error in the words.** It just returns another key. An application has to check the words with the list of BIP39, which libbtc doesn't have.
+
+A path leads from the master key to an address: `m/84h/0h/0h/0/5`. Wallets agree on its meaning, so that they find the same addresses:
+
+| Part | Meaning |
+|---|---|
+| `84h` | The type of the address: `84h` for P2WPKH (BIP84), `86h` for P2TR (BIP86), `49h` for P2SH-P2WPKH (BIP49), `44h` for P2PKH (BIP44) |
+| `0h` | The network: `0h` for bitcoins, `1h` for test networks |
+| `0h` | The account |
+| `0` | `0` for receiving, `1` for change |
+| `5` | The number of the address |
+
+### Addresses without the private key
+
+An `h` means that the key is hardened: only the private key can derive it. The last two parts aren't hardened, so the public key of the account (xpub) is enough for all of its addresses. A server can create them, and nobody can steal bitcoins from it.
+
+The wallet with the private key does this once:
+
+<!-- snippet: examples/hd_wallet.c account -->
+```c
+/* The public key of an account. The path has hardened keys (h), so this needs the private master key */
+static btc_error get_account(const btc_hdnode* master, const char* path, char* xpub, int xpub_size)
+{
+    btc_hdnode account;
+    btc_error error = btc_hdnode_derive(master, path, &account);
+    if (!error && !btc_hdnode_serialize_public(&account, &btc_chainparams_main, xpub, xpub_size))
+        error = BTC_ERR_BUFFER_TOO_SMALL;
+    btc_mem_zero(&account, sizeof(account));
+    return error;
+}
+```
+
+And the server does this for each address:
+
+<!-- snippet: examples/hd_wallet.c watch_only -->
+```c
+/* An address of the account, without any private key: change is 0 for receiving and 1 for change */
+static btc_error get_address(const char* xpub, int change, int index, btc_address_type type, char* address, size_t address_size)
+{
+    btc_hdnode node;
+    btc_pubkey pubkey = {.compressed = true};
+    char path[32];
+    if (!btc_hdnode_deserialize(xpub, &btc_chainparams_main, &node))
+        return BTC_ERR_INVALID_DATA;
+    snprintf(path, sizeof(path), "m/%d/%d", change, index);
+    btc_error error = btc_hdnode_derive(&node, path, &node);
+    if (error)
+        return error;
+    memcpy(pubkey.pubkey, node.public_key, sizeof(node.public_key));
+    return btc_address_from_pubkey(&pubkey, type, &btc_chainparams_main, address, address_size);
+}
+```
+
+The result for the first addresses of both types:
+
+<!-- snippet: examples/hd_wallet.txt -->
+```
+m/84h/0h/0h: xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V
+  /0/0 bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
+  /0/1 bc1qnjg0jd8228aq7egyzacy8cys3knf9xvrerkf9g
+  /1/0 bc1q8c6fshw2dlwun7ekn9qwf37cu2rn755upcp6el
+m/86h/0h/0h: xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ
+  /0/0 bc1p5cyxnuxmeuwuvkwfem96lqzszd02n6xdcjrs20cac6yqjjwudpxqkedrcr
+  /0/1 bc1p4qhjn9zdvkux4e44uhx8tc55attvtyu358kutcqkudyccelu0was9fqzwh
+  /1/0 bc1p3qkhfews2uk44qtvauqyr2ttdsw7svhkl9nkm9s9c3x4ax5h60wqwruhk7
+```
+
+* Who knows the xpub can see all payments of the account. So it isn't a secret like a private key, but it isn't for everybody either.
+* **Never give away the private key of a single address if somebody has the xpub.** Both together are enough to calculate the private key of the account, and with it all others.
+* An xpub doesn't contain the type of the addresses. The BIPs for P2WPKH and P2SH-P2WPKH define other first letters for that, such as `zpub`, which libbtc doesn't support.
+
+## Check an address
+
+`btc_address_to_script` returns the script that an output needs to pay to an address. It is also the way to check what a user has typed:
+
+<!-- snippet: examples/keys_addresses.c check_address -->
+```c
+/* Check an address, for example one that a user has typed. The script is what an output needs to pay to it */
+static btc_error check_address(const char* address)
+{
+    cstring* script = cstr_new_sz(64);
+    btc_error error = btc_address_to_script(address, &btc_chainparams_main, script);
+    if (!error) {
+        char hex[2 * 64 + 1];
+        utils_bin_to_hex((const unsigned char*)script->str, script->len, hex); /* 42 bytes at most */
+        printf("%s: valid, the script is %s\n", address, hex);
+    } else {
+        printf("%s: %s\n", address, btc_error_to_str(error));
+    }
+    cstr_free(script, true);
+    return error;
+}
+```
+
+The result says what is wrong with an address:
+
+* `BTC_ERR_INVALID_ADDRESS`: every address has a checksum, which finds typing errors.
+* `BTC_ERR_WRONG_NETWORK`: the address is valid, but belongs to another network.
+
+`btc_address_from_script` is the other direction. Some scripts have no address, for example `OP_RETURN` with data.
+
+## Networks
+
+Many functions need the network, because addresses and keys look different in each of them: `btc_chainparams_main`, `btc_chainparams_test` (testnet3), or `btc_chainparams_regtest`, a private network on your own computer. testnet3 and regtest only differ in their SegWit addresses. Signet and testnet4 have no parameters of their own yet.
