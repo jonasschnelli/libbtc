@@ -2,7 +2,7 @@
 
 This document follows some coins from the first key to the last spend. libbtc creates the keys, the addresses and the transactions. Bitcoin Core is the other side: it pays, checks and mines. If both agree, libbtc does it right.
 
-It is the output of [test/regtest_walkthrough.py](../test/regtest_walkthrough.py), made with Bitcoin Core 32.1.0. **Don't edit it.** Every command was really executed, and every line with a ✓ is a check that has passed. To run it yourself, see the [README](../README.md#walkthrough-with-bitcoin-core).
+It is the output of [test/regtest_walkthrough.py](../test/regtest_walkthrough.py), made with Bitcoin Core 32.1.0. **Don't edit it.** Every command was really executed, and every line with a ✓ is a check that has passed. To run it yourself, see [Testing](testing.md#walkthrough-with-bitcoin-core).
 
 Transactions are shortened with `...`. All amounts are in satoshis, 100,000,000 of them are one bitcoin.
 

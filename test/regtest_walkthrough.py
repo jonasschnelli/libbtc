@@ -188,8 +188,8 @@ class Walkthrough:
             transactions. Bitcoin Core is the other side: it pays, checks and mines. If both agree, libbtc does it right.
 
             It is the output of [test/regtest_walkthrough.py](../test/regtest_walkthrough.py), made with %s. **Don't edit it.** Every
-            command was really executed, and every line with a ✓ is a check that has passed. To run it yourself, see the
-            [README](../README.md#walkthrough-with-bitcoin-core).
+            command was really executed, and every line with a ✓ is a check that has passed. To run it yourself, see
+            [Testing](testing.md#walkthrough-with-bitcoin-core).
 
             Transactions are shortened with `...`. All amounts are in satoshis, 100,000,000 of them are one bitcoin.
 

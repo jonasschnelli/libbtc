@@ -1,0 +1,81 @@
+# Testing
+
+```
+cd build
+ctest --output-on-failure
+```
+
+`ctest` runs the unit tests (`./tests`, and `./tests_net` and `./tests_wallet` if these parts are built) and, if Python 3 is available, the CLI tests (`tooltests.py`, `net/test/tooltests_net.py` for the tools of `btc_net`, and `tooltests_wallet.py` for `bitcoin-wallet`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
+
+## Test vectors for Taproot
+
+The unit tests use the official vectors for all parts of Taproot that libbtc has:
+
+| Source | Tested |
+|---|---|
+| BIP340 | All 19 signatures. The 4 with a message that isn't 32 bytes long only test the libsecp256k1 in libbtc, because Bitcoin signs hashes |
+| BIP341 | Output keys, addresses, script trees, control blocks, signature hashes, and the complete signed transaction, byte for byte |
+| BIP86, BIP386, BIP387 | Keys, addresses and output scripts |
+| BIP371, BIP373 | Keys, script trees and signatures in the PSBTs. libbtc can't read PSBTs, so `make_taproot_vectors.py` takes them apart |
+| Bitcoin Core | `script_assets_test.json`: 2,230 valid and invalid spends of Taproot outputs, and 771 spends of other outputs, which must not be taken for Taproot |
+| Bitcoin Core | 3 spends from the main network, the hashes of script trees, descriptors, addresses and private keys from the other tests |
+
+BIP342 has no vectors of its own, but many of the spends of Bitcoin Core use its rules.
+
+All spends of `script_assets_test.json` together are 6.7 MB of C code. The repository only has the smallest ones of each kind (237 spends, without two kinds that are too large), and CI also runs the tests with all of them. To do that yourself:
+
+```
+python3 test/make_taproot_vectors.py --all all_vectors.h
+cmake -S . -B build -DTAPROOT_VECTORS=all_vectors.h
+```
+
+`make_taproot_vectors.py` also writes `test/taproot_vectors.h`. It downloads the vectors from fixed versions of the BIPs and of Bitcoin Core, and checks their SHA256.
+
+What these tests can't check:
+
+* **The result of a script.** libbtc has no script interpreter, [Bitcoin Core](#transactions-with-bitcoin-core) has to help there. The tests check that a script belongs to the output, and each signature in it. If a spend is only invalid because of another rule of the script, they don't notice it.
+* **Signatures with an annex**, which libbtc doesn't support. The tests only check that the script belongs to the output.
+* **Spends with the rules of Taproot switched off.** `make_taproot_vectors.py` leaves them out, because they are always valid.
+* **MuSig2 and Miniscript**, which libbtc doesn't have.
+
+## Transactions with Bitcoin Core
+
+libbtc doesn't execute scripts, so its own tests can't prove that a transaction is valid. `regtest_taproot.py` starts a private test network (`regtest`) of [Bitcoin Core](https://bitcoincore.org/en/download/) for that. The node has to accept and mine 29 transactions made with libbtc: with the key and with scripts, with all hash types, and one with P2TR, P2WPKH, P2SH-P2WPKH and P2PKH inputs together. It has to refuse 10 wrong ones.
+
+```
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_taproot.py build
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_builder.py build
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 apps/spv-wallet/test/regtest_wallet.py build
+```
+
+`regtest_builder.py` does the same with 83 transactions of the transaction builder, 60 of them random. The node also has to calculate the same fee, a size that isn't larger than the one of the builder, and the same dust limits.
+
+`regtest_wallet.py` needs a build with `WITH_APPS`. It pays to `bitcoin-wallet`, spends the coins with a wallet of Bitcoin Core that has the same master key, and throws blocks away. `bitcoin-wallet` has to find the same outputs and transactions as Bitcoin Core, and print the same type, path and received amount for each address.
+
+The first two take a few seconds, the last one about a minute. They aren't part of `ctest`, CI has a job for them. The nodes use a temporary directory and have no connection to other nodes. If you run a node on the same computer, it isn't touched.
+
+## Walkthrough with Bitcoin Core
+
+`regtest_walkthrough.py` is a test and a document at the same time. It uses the tools like a person would: it creates keys and addresses of all types, gets coins from Bitcoin Core, spends them, sends the transactions over the P2P network and reads the blocks. It explains each step, prints the real commands, and compares every result with Bitcoin Core. [regtest-walkthrough.md](regtest-walkthrough.md) is the output of one run.
+
+It needs a build with `WITH_NET` and takes about 40 seconds:
+
+```
+cmake -S . -B build -DWITH_NET=ON
+cmake --build build -j
+BITCOIND=bitcoin-32.1/bin/bitcoind python3 test/regtest_walkthrough.py build
+```
+
+Neither `ctest` nor CI runs it. So run it after changes to the tools, to signing or to the network code. If the output has changed, add `--markdown doc/regtest-walkthrough.md` to update the document. It is only written if all checks pass.
+
+## Live network test
+
+`livetest` tests the networking code against random peers of the Bitcoin network (Linux and macOS). It is built with the tests if `WITH_NET` is on, but `ctest` doesn't run it, because the result depends on the peers. It is most useful in a build with sanitizers:
+
+```
+CFLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all" cmake -S . -B build-asan -DCMAKE_BUILD_TYPE=Debug -DWITH_NET=ON
+cmake --build build-asan
+build-asan/livetest -n 20
+```
+
+Every round connects to 8 new peers from the DNS seed. It either downloads headers and a block from each of them, or syncs headers with the SPV client. Unreachable or misbehaving peers are only counted, failures are faults of libbtc. The log and everything the peers have sent is kept in `livetest-data/` if a round fails, crashes or looks suspicious. The log is also printed to the terminal, use `-q` to only see the results. See `livetest -h` for all options.

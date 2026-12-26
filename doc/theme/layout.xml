@@ -3,8 +3,13 @@
   <!-- the navigation. contrib/docs.py checks that no page of doc/ is missing -->
   <navindex>
     <tab type="mainpage" visible="yes" title="Overview"/>
+    <tab type="usergroup" visible="yes" url="[none]" title="Guides">
+      <tab type="user" url="@ref doc/building.md" title="Building"/>
+      <tab type="user" url="@ref doc/tools.md" title="Command line tools"/>
+    </tab>
     <tab type="usergroup" visible="yes" url="[none]" title="Development">
       <tab type="user" url="@ref doc/architecture.md" title="Architecture"/>
+      <tab type="user" url="@ref doc/testing.md" title="Testing"/>
       <tab type="user" url="@ref doc/regtest-walkthrough.md" title="Walkthrough with Bitcoin Core"/>
       <tab type="user" url="@ref doc/benchmarks.md" title="Benchmarks and size"/>
       <tab type="user" url="@ref doc/fuzzing.md" title="Fuzzing"/>
