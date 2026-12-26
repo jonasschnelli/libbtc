@@ -110,7 +110,7 @@ If the size of your program matters, link it with `-Wl,--gc-sections` (macOS: `-
 sudo cmake --install build
 ```
 
-This installs the libraries, their headers, the CLI tools and a `.pc` file for pkg-config for each library into `/usr/local`. Choose a different location with `--prefix <dir>`.
+This installs the libraries, their headers, the CLI tools and a `.pc` file for pkg-config for each library into `/usr/local`. For a different location, add `-DCMAKE_INSTALL_PREFIX=<dir>` to the first `cmake` command. `cmake --install build --prefix <dir>` also copies the files there, but the `.pc` files still contain the old location.
 
 ## Cross-compiling
 
