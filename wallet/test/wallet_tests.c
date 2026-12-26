@@ -1438,7 +1438,8 @@ static int find_error(btc_wallet* wallet, const char* text)
 
 void test_wallet_find_address(void)
 {
-    static const struct {
+    /* not static: with a DLL, the address of btc_chainparams_main isn't a constant */
+    const struct {
         const btc_chainparams* chain;
         const char* account;
     } networks[] = {{&btc_chainparams_main, "m/84h/0h/0h/0"}, {&btc_chainparams_test, "m/84h/1h/0h/0"}, {&btc_chainparams_regtest, "m/84h/1h/0h/0"}};
