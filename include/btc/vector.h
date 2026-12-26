@@ -24,6 +24,10 @@
 
 */
 
+//! @file
+//! @ingroup primitives
+//! A list of pointers that grows when something is added.
+
 #ifndef __LIBBTC_VECTOR_H__
 #define __LIBBTC_VECTOR_H__
 
@@ -31,37 +35,50 @@
 
 LIBBTC_BEGIN_DECL
 
-/* A list of pointers. With elem_free_f, it owns the elements, and frees them when they are removed. The
-   functions return false without a change if there isn't enough memory. */
+//! A list of pointers. With elem_free_f, it owns the elements, and frees them when they are removed.
 typedef struct vector {
-    void** data;  /* array of pointers */
-    size_t len;   /* array element count */
-    size_t alloc; /* allocated array elements */
+    void** data;  //!< the elements. `NULL` if no memory is allocated yet
+    size_t len;   //!< the number of elements
+    size_t alloc; //!< the number of elements that fit into the allocated memory
 
-    void (*elem_free_f)(void*); /* called for each removed element that isn't NULL, or NULL to do nothing */
+    void (*elem_free_f)(void*); //!< called for each removed element that isn't `NULL`. `NULL` does nothing
 } vector;
 
-//! reserves memory for res elements. If res is 0, the first element allocates it, and data is NULL until then
+//! Create a list, to be freed with vector_free().
+//!
+//! @param res reserves memory for this number of elements. With 0, the first element allocates it
+//! @param free_f frees an element, for example btc_free(). `NULL` if the list doesn't own its elements
+//! @return `NULL` if there isn't enough memory
 LIBBTC_API vector* vector_new(size_t res, void (*free_f)(void*));
-//! frees the vector, NULL is allowed. If free_array is true, it also removes all elements. Otherwise the caller
-//! has to take over data before, and free it with btc_free
+//! Free a list. `NULL` is allowed.
+//!
+//! @param free_array true also removes all elements. With false, the caller has to take over data before, and free it with
+//!   btc_free()
 LIBBTC_API void vector_free(vector* vec, bool free_array);
 
-//! appends an element. After false, the caller still owns it
+//! Append an element.
+//!
+//! @return false if there isn't enough memory. Then the caller still owns the element
 LIBBTC_API bool vector_add(vector* vec, void* data);
-//! removes the first element with this address, false if there is none
+//! Remove the first element with this address.
+//!
+//! @return false if there is none
 LIBBTC_API bool vector_remove(vector* vec, void* data);
-//! these two do nothing if the elements don't exist. The ones behind them move forward
+//! Remove the element at a position. The ones behind it move forward. Does nothing if it doesn't exist.
 LIBBTC_API void vector_remove_idx(vector* vec, size_t idx);
+//! Remove len elements from a position on. The ones behind them move forward. Does nothing if not all of them exist.
 LIBBTC_API void vector_remove_range(vector* vec, size_t idx, size_t len);
-//! truncates (and frees) elements, or reserves memory for newsz elements
-//! growing does not change vec->len, use vector_add to append elements
+//! Remove the elements at the end, or reserve memory for more.
+//!
+//! @param newsz the new number of elements if it is less than now. Otherwise the length does **not** change, use
+//!   vector_add() to append elements
+//! @return false if there isn't enough memory
 LIBBTC_API bool vector_resize(vector* vec, size_t newsz);
 
-//! the position of the first element with this address, -1 if there is none
+//! Get the position of the first element with this address, or -1 if there is none.
 LIBBTC_API ssize_t vector_find(const vector* vec, const void* data);
 
-/* the element at a position, which has to be less than len */
+//! The element at a position, a `void*`. The position isn't checked, it has to be less than len
 #define vector_idx(vec, idx) ((vec)->data[(idx)])
 
 LIBBTC_END_DECL

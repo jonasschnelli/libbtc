@@ -24,6 +24,10 @@
 
 */
 
+//! @file
+//! @ingroup primitives
+//! RIPEMD160. Bitcoin only uses it together with SHA256.
+
 #ifndef __LIBBTC_RIPEMD160_H__
 #define __LIBBTC_RIPEMD160_H__
 
@@ -31,6 +35,11 @@
 
 LIBBTC_BEGIN_DECL
 
+//! Get the RIPEMD160 of a message.
+//!
+//! For the hash in an address, use btc_pubkey_get_hash160() or btc_script_get_scripthash().
+//!
+//! @param hash needs 20 bytes
 LIBBTC_API void btc_ripemd160(const uint8_t* msg, size_t msg_len, uint8_t* hash);
 
 LIBBTC_END_DECL

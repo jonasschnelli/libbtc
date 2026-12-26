@@ -24,6 +24,10 @@
 
 */
 
+//! @file
+//! @ingroup primitives
+//! Random numbers from the operating system, or from a function of your own.
+
 #ifndef __LIBBTC_RANDOM_H__
 #define __LIBBTC_RANDOM_H__
 
@@ -31,19 +35,26 @@
 
 LIBBTC_BEGIN_DECL
 
+//! The functions that replace those of the operating system, for example on an embedded device. Both are necessary.
 typedef struct btc_rnd_mapper_ {
-    void (*btc_random_init)(void);
+    void (*btc_random_init)(void); //!< called by btc_ecc_start(). It can do nothing
+    //! Fills buf with len random bytes. **Only return true if all of them are random and secret**, they become private keys
     bool (*btc_random_bytes)(uint8_t* buf, uint32_t len, const uint8_t update_seed);
 } btc_rnd_mapper;
 
-// set's a custom random callback mapper
-// this function is _not_ thread safe and should be called before anything else
+//! Use other functions for random numbers.
+//!
+//! It is not thread-safe. Call it before anything else.
 LIBBTC_API void btc_rnd_set_mapper(const btc_rnd_mapper mapper);
+//! Use the operating system again.
 LIBBTC_API void btc_rnd_set_mapper_default(void);
 
+//! Call btc_random_init of the mapper. btc_ecc_start() already does this, and the default one does nothing.
 LIBBTC_API void btc_random_init(void);
-//! fills buf with len bytes from the system RNG
-//! always check the result: when it returns false, buf does not contain random data
+//! Fill a buffer with random bytes.
+//!
+//! @param update_seed a hint for the function of a mapper: not 0 for a new master key. The default one ignores it
+//! @return **always check it**: after false, buf doesn't contain random data
 LIBBTC_API bool btc_random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed);
 
 LIBBTC_END_DECL

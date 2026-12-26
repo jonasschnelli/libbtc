@@ -24,6 +24,12 @@
 
 */
 
+//! @file
+//! @ingroup primitives
+//! The hashes of Bitcoin with 32 bytes, and what is often necessary to work with them.
+//!
+//! sha2.h has functions for data that isn't in a single buffer.
+
 #ifndef __LIBBTC_HASH_H__
 #define __LIBBTC_HASH_H__
 
@@ -35,40 +41,46 @@
 
 LIBBTC_BEGIN_DECL
 
+//! Does the hash only consist of zeros?
 static inline bool btc_hash_is_empty(const uint256 hash)
 {
     return hash[0] == 0 && !memcmp(hash, hash + 1, BTC_HASH_LENGTH - 1);
 }
 
+//! Set a hash to zeros. Use btc_mem_zero() to erase a secret.
 static inline void btc_hash_clear(uint256 hash)
 {
     memset(hash, 0, BTC_HASH_LENGTH);
 }
 
+//! Are both the same? The time depends on the content, so don't use it for secrets.
 static inline bool btc_hash_equal(const uint256 hash_a, const uint256 hash_b)
 {
     return (memcmp(hash_a, hash_b, BTC_HASH_LENGTH) == 0);
 }
 
+//! Copy a hash.
 static inline void btc_hash_set(uint256 hash_dest, const uint256 hash_src)
 {
     memcpy(hash_dest, hash_src, BTC_HASH_LENGTH);
 }
 
-// bitcoin double sha256 hash
+//! Get the double SHA256, the usual hash of Bitcoin for transactions, blocks and checksums.
 static inline void btc_hash(const unsigned char* datain, size_t length, uint256 hashout)
 {
     btc_sha256_raw(datain, length, hashout);
     btc_sha256_raw(hashout, BTC_SHA256_DIGEST_LENGTH, hashout);
 }
 
-// single sha256 hash
+//! Get the single SHA256, for example of the witness script for P2WSH.
 static inline void btc_hash_sngl_sha256(const unsigned char* datain, size_t length, uint256 hashout)
 {
     btc_sha256_raw(datain, length, hashout);
 }
 
-// tagged hash (BIP340), tag is a string like "TapTweak"
+//! Get a tagged hash (BIP340), as used by Taproot and Schnorr signatures.
+//!
+//! @param tag a C string such as `TapTweak`
 static inline void btc_tagged_hash(const char* tag, const unsigned char* datain, size_t length, uint256 hashout)
 {
     btc_sha256_ctx ctx;

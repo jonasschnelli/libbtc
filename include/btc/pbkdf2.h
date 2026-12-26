@@ -4,10 +4,9 @@
  * file COPYING or http://www.opensource.org/licenses/mit-license.php.*
  **********************************************************************/
 
-/* PBKDF2 (RFC 8018), a slow way to make a key from a password.
-
-   It is here because standards need it, such as scrypt and BIP39. To protect something with a password, use
-   btc_scrypt: a graphics card can try many passwords at the same time with PBKDF2. */
+//! @file
+//! @ingroup primitives
+//! PBKDF2 (RFC 8018): a key from a password. For new things, btc_scrypt() is better, because it also needs memory.
 
 #ifndef __LIBBTC_PBKDF2_H__
 #define __LIBBTC_PBKDF2_H__
@@ -16,9 +15,18 @@
 
 LIBBTC_BEGIN_DECL
 
-//! Write out_len bytes to out. password can be NULL if password_len is 0, the same for the salt. Only returns false if a
-//! pointer is missing, if iterations is 0, or for more than 2^32 - 1 blocks (32 or 64 bytes). Then out is unchanged
+//! Write out_len bytes to out, with HMAC-SHA256.
+//!
+//! @param password can be `NULL` if password_len is 0
+//! @param salt can be `NULL` if salt_len is 0
+//! @param iterations how much work it is
+//! @return false (and out is unchanged) if a pointer is missing, if iterations is 0, or for more than 2^32 - 1 blocks of
+//!   32 bytes
 LIBBTC_API bool btc_pbkdf2_hmac_sha256(const uint8_t* password, size_t password_len, const uint8_t* salt, size_t salt_len, uint32_t iterations, uint8_t* out, size_t out_len);
+//! The same as btc_pbkdf2_hmac_sha256(), but with HMAC-SHA512 and blocks of 64 bytes.
+//!
+//! The seed of a BIP39 mnemonic is a result of this function. The password is the mnemonic, the salt is `mnemonic` and
+//! the passphrase, with 2048 iterations and 64 bytes. libbtc has no word list, and doesn't check a mnemonic.
 LIBBTC_API bool btc_pbkdf2_hmac_sha512(const uint8_t* password, size_t password_len, const uint8_t* salt, size_t salt_len, uint32_t iterations, uint8_t* out, size_t out_len);
 
 LIBBTC_END_DECL

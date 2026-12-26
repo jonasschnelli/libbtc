@@ -24,6 +24,12 @@
 
 */
 
+//! @file
+//! @ingroup primitives
+//! HMAC (RFC 2104) with SHA256 and SHA512: a hash with a key.
+//!
+//! The key can have any length. To verify an HMAC from someone else, compare it in constant time and not with `memcmp`.
+
 #ifndef __LIBBTC_HMAC_H__
 #define __LIBBTC_HMAC_H__
 
@@ -32,7 +38,9 @@
 
 LIBBTC_BEGIN_DECL
 
+//! Get the HMAC-SHA256 of a message, 32 bytes.
 LIBBTC_API void btc_hmac_sha256(const uint8_t* key, size_t keylen, const uint8_t* msg, size_t msglen, uint8_t hmac[BTC_SHA256_DIGEST_LENGTH]);
+//! Get the HMAC-SHA512 of a message, 64 bytes.
 LIBBTC_API void btc_hmac_sha512(const uint8_t* key, size_t keylen, const uint8_t* msg, size_t msglen, uint8_t hmac[BTC_SHA512_DIGEST_LENGTH]);
 
 LIBBTC_END_DECL

@@ -24,6 +24,16 @@
 
 */
 
+//! @file
+//! @ingroup primitives
+//! The memory that libbtc uses: from the system, or from functions of your own.
+//!
+//! **Everything that libbtc allocates has to be freed with btc_free()** or with the function for its type, not with `free`.
+//!
+//! The default functions never return `NULL`: they print an error and exit the process if there isn't enough memory. Those
+//! of a mapper **must not return `NULL`** either, because many functions of libbtc use the memory without a check. They can
+//! end the program in their own way, for example with a reset of the device.
+
 #ifndef __LIBBTC_MEMORY_H__
 #define __LIBBTC_MEMORY_H__
 
@@ -31,28 +41,33 @@
 
 LIBBTC_BEGIN_DECL
 
+//! The functions that replace those of the system. All four are necessary, and work like the ones of C.
 typedef struct btc_mem_mapper_ {
-    void* (*btc_malloc)(size_t size);
-    void* (*btc_calloc)(size_t count, size_t size);
-    void* (*btc_realloc)(void* ptr, size_t size);
-    void (*btc_free)(void* ptr);
+    void* (*btc_malloc)(size_t size);               //!< like `malloc`
+    void* (*btc_calloc)(size_t count, size_t size); //!< like `calloc`, the memory has to be zeroed
+    void* (*btc_realloc)(void* ptr, size_t size);   //!< like `realloc`, ptr can be `NULL`
+    void (*btc_free)(void* ptr);                    //!< like `free`, ptr can be `NULL`
 } btc_mem_mapper;
 
-// set's a custom memory mapper
-// this function is _not_ thread safe and must be called before anything else
+//! Use other functions for memory.
+//!
+//! It is not thread-safe. Call it before anything else, because memory has to be freed by the mapper that allocated it.
 LIBBTC_API void btc_mem_set_mapper(const btc_mem_mapper mapper);
+//! Use the functions of the system again.
 LIBBTC_API void btc_mem_set_mapper_default(void);
 
-/* The default functions never return NULL: they print an error and exit the process if there isn't enough memory.
-   Those of a mapper can return NULL. Then most functions return an error, but ser_* can't, see serialize.h.
-   Everything that libbtc allocates has to be freed with btc_free, not with free. */
+//! Allocate memory, like `malloc`.
 LIBBTC_API void* btc_malloc(size_t size);
+//! Allocate memory that contains only zeros, like `calloc`.
 LIBBTC_API void* btc_calloc(size_t count, size_t size);
+//! Change the size of allocated memory, like `realloc`. The old memory isn't erased, if the content moves.
 LIBBTC_API void* btc_realloc(void* ptr, size_t size);
-//! NULL is allowed
+//! Free memory. `NULL` is allowed.
 LIBBTC_API void btc_free(void* ptr);
 
-// erases memory, never optimized away by the compiler (use it for secrets instead of memset)
+//! Erase memory. Use it for secrets instead of `memset`, because the compiler can't leave it out.
+//!
+//! @return dst
 LIBBTC_API volatile void* btc_mem_zero(volatile void* dst, size_t len);
 
 LIBBTC_END_DECL
