@@ -24,6 +24,10 @@
 
 */
 
+//! @file
+//! @ingroup blocks
+//! The position of a block in the chain. The core has no function for it, `libbtc_net` uses it.
+
 #ifndef __LIBBTC_BLOCKCHAIN_H__
 #define __LIBBTC_BLOCKCHAIN_H__
 
@@ -32,11 +36,12 @@
 
 LIBBTC_BEGIN_DECL
 
+//! A header with its height and the header before it.
 typedef struct btc_blockindex {
-    uint32_t height;
-    uint256 hash;
-    btc_block_header header;
-    struct btc_blockindex* prev;
+    uint32_t height;             //!< 0 for the first block
+    uint256 hash;                //!< of this block
+    btc_block_header header;     //!< of this block
+    struct btc_blockindex* prev; //!< the block before, or `NULL` if it isn't known
 } btc_blockindex;
 
 LIBBTC_END_DECL

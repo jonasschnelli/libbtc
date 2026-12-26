@@ -24,6 +24,10 @@
 
 */
 
+//! @file
+//! @ingroup blocks
+//! What all other headers need: the version, the sizes of keys and hashes, and `LIBBTC_API`.
+
 #ifndef __LIBBTC_BTC_H__
 #define __LIBBTC_BTC_H__
 
@@ -34,10 +38,12 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* The version of these headers. CMakeLists.txt reads it from here. Before 1.0, a new minor version can break
-   the API and the ABI */
+/* CMakeLists.txt and contrib/docs.py read the version from here */
+//! The first number of the version of these headers. See btc_version() for the version of the library
 #define BTC_VERSION_MAJOR 0
+//! The second number. Before 1.0, a new one can break the API and the ABI
 #define BTC_VERSION_MINOR 1
+//! The third number, for corrections
 #define BTC_VERSION_PATCH 0
 
 #ifdef __cplusplus
@@ -74,18 +80,27 @@ typedef SSIZE_T ssize_t;
 #include <sys/types.h>
 #endif
 
+//! Size of an uncompressed public key in bytes
 #define BTC_ECKEY_UNCOMPRESSED_LENGTH 65
+//! Size of a compressed public key in bytes
 #define BTC_ECKEY_COMPRESSED_LENGTH 33
+//! Size of a private key in bytes
 #define BTC_ECKEY_PKEY_LENGTH 32
+//! Size of a #uint256 in bytes
 #define BTC_HASH_LENGTH 32
 
 LIBBTC_BEGIN_DECL
 
+//! A hash with 32 bytes: SHA256, a transaction ID or the hash of a block.
+//!
+//! It is an array and not a number. As a parameter it is a pointer, so `sizeof` returns the wrong size there.
 typedef uint8_t uint256[32];
+//! A hash with 20 bytes: RIPEMD160 of a SHA256, for a public key or a script.
 typedef uint8_t uint160[20];
 
-//! the version of the library that is linked, for example "0.1.0". With a shared library, it can be another one
-//! than that of the headers
+//! Get the version of the library that is linked, for example `0.1.0`.
+//!
+//! With a shared library, it can be another one than that of the headers.
 LIBBTC_API const char* btc_version(void);
 
 LIBBTC_END_DECL

@@ -19,6 +19,13 @@
  * THE SOFTWARE.
  */
 
+//! @file
+//! @ingroup blocks
+//! SegWit addresses of all versions, from and to a witness program.
+//!
+//! Version 0 uses Bech32 (BIP173), all later versions use Bech32m (BIP350). For addresses of outputs, the functions of
+//! address.h are easier to use.
+
 #ifndef __LIBBTC_SEGWIT_ADDR_H__
 #define __LIBBTC_SEGWIT_ADDR_H__
 
@@ -28,8 +35,6 @@
 #include <stdint.h>
 
 LIBBTC_BEGIN_DECL
-
-/* Version 0 uses Bech32 (BIP173), all later versions use Bech32m (BIP350). */
 
 /** Encode a SegWit address
  *
