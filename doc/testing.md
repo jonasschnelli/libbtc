@@ -5,7 +5,7 @@ cd build
 ctest --output-on-failure
 ```
 
-`ctest` runs the unit tests (`./tests`, and `./tests_net` and `./tests_wallet` if these parts are built) and, if Python 3 is available, the CLI tests (`tooltests.py`, `net/test/tooltests_net.py` for the tools of `btc_net`, and `tooltests_wallet.py` for `bitcoin-wallet`). With `WITH_BENCH` and `WITH_FUZZ` it also runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
+`ctest` runs the unit tests (`./tests`, and `./tests_net` and `./tests_wallet` if these parts are built) and, if Python 3 is available, the CLI tests (`tooltests.py`, `net/test/tooltests_net.py` for the tools of `btc_net`, and `tooltests_wallet.py` for `bitcoin-wallet`). With `WITH_EXAMPLES`, it also compares the output of the [examples](getting-started.md#examples) with the expected one. With `WITH_BENCH` and `WITH_FUZZ` it runs every benchmark once and all inputs of the fuzz targets. The tests don't need internet access, the network tests use a local peer.
 
 ## Test vectors for Taproot
 

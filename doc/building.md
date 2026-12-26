@@ -70,6 +70,8 @@ cmake -S . -B build -DWITH_TOOLS=OFF -DBUILD_TESTING=OFF
 cmake --build build -j
 ```
 
+[Testing](testing.md) explains how to run the tests.
+
 ## Build options
 
 Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
@@ -88,6 +90,7 @@ Pass these to the first `cmake` command as `-D<OPTION>=<value>`:
 | `ECMULT_WINDOW_SIZE` | `15` / `4`      | Size of the table for verifying signatures, 2 (128 bytes) to 15 (1 MiB) |
 | `ECMULT_GEN_KB`     | `86` / `2`       | Size of the table for signing in KiB: 2, 22 or 86                   |
 | `RANDOM_DEVICE`     |                  | Device to read random data from, instead of asking the operating system |
+| `WITH_EXAMPLES`     | `OFF`            | Build the programs in [examples/](../examples), see [Getting started](getting-started.md#examples) |
 | `WITH_BENCH`        | `OFF`            | Build `bench_btc`, which measures speed and memory, see [benchmarks.md](benchmarks.md) |
 | `WITH_FUZZ`         | `OFF`            | Build the fuzz targets, see [fuzzing.md](fuzzing.md)        |
 | `WITH_SHA256_HW`    | `ON`             | Use the SHA256 instructions of arm64 and x86_64 CPUs, detected at runtime |

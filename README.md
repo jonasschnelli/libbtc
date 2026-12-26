@@ -1,4 +1,4 @@
-<img src="https://libbtc.github.io/images/libbtc/logo@2x.png" alt="libbtc logo" style="width:64px;"/>
+<img src="doc/theme/logo.png" alt="libbtc logo" style="width:64px;"/>
 
 libbtc – a fast, clean and small Bitcoin C library
 ==================================================
@@ -17,6 +17,67 @@ libbtc is a small and portable C library for Bitcoin keys, addresses, scripts, t
 | `bitcointool` and other tools | Examples | |
 
 The experimental parts are off by default, and each of them has its own directory: `net/`, `wallet/` and `apps/`. Everything else is the core. [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists the known problems.
+
+Quick start
+-----------
+
+You need [CMake](https://cmake.org) and a C compiler. This builds the library, `bitcointool` and the tests, starts the tests, and installs everything to `/usr/local`:
+
+```
+cmake -S . -B build
+cmake --build build -j
+(cd build && ctest)
+sudo cmake --install build
+```
+
+This program creates an address from the public key of an account:
+
+<!-- snippet: examples/first_program.c program -->
+```c
+#include <btc/address.h>
+#include <btc/bip32.h>
+#include <btc/chainparams.h>
+#include <btc/ecc.h>
+#include <btc/error.h>
+
+#include <stdio.h>
+#include <string.h>
+
+int main(void)
+{
+    static const char* xpub = "xpub6CatWdiZiodmUeTDp8LT5or8nmbKNcuyvz7WyksVFkKB4RHwCD3XyuvPEbvqAQY3rAPshWcMLoP2fMFMKHPJ4ZeZXYVUhLv1VMrjPC7PW6V";
+    btc_hdnode account, child;
+    char address[BTC_ADDRESS_MAX_SIZE];
+    btc_pubkey pubkey = {.compressed = true};
+
+    if (!btc_ecc_start()) {
+        fprintf(stderr, "no random numbers\n");
+        return 1;
+    }
+    btc_error error = BTC_ERR_INVALID_DATA;
+    if (btc_hdnode_deserialize(xpub, &btc_chainparams_main, &account))
+        error = btc_hdnode_derive(&account, "m/0/0", &child);
+    if (!error) {
+        memcpy(pubkey.pubkey, child.public_key, sizeof(child.public_key));
+        error = btc_address_from_pubkey(&pubkey, BTC_ADDRESS_P2WPKH, &btc_chainparams_main, address, sizeof(address));
+    }
+    btc_ecc_stop();
+
+    if (error) {
+        fprintf(stderr, "%s\n", btc_error_to_str(error));
+        return 1;
+    }
+    puts(address);
+    return 0;
+}
+```
+
+```
+$ cc first_program.c $(pkg-config --cflags --libs libbtc) -o first_program && ./first_program
+bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
+```
+
+[Getting started](doc/getting-started.md) explains it, and has the rules for errors, memory and secrets. The directory [examples/](examples) has more programs, for example [create_tx.c](examples/create_tx.c), which creates and signs a transaction.
 
 Features
 --------
@@ -77,19 +138,28 @@ Known limits: libbtc ends the process if it runs out of memory, unless you provi
 Documentation
 -------------
 
-* [doc/building.md](doc/building.md): how to build and install libbtc, all options, and cross-compiling
-* [doc/tools.md](doc/tools.md): `bitcointool` and the other command line tools, with examples
-* [doc/testing.md](doc/testing.md): the tests, and what they can't check
-* [doc/transactions.md](doc/transactions.md): how to create and sign a transaction
-* [doc/taproot.md](doc/taproot.md): Taproot addresses, and how to spend with the key or with a script
-* [doc/network.md](doc/network.md): how to download blocks with `libbtc_net` (experimental)
-* [doc/migration.md](doc/migration.md): what changed for existing users
-* [doc/architecture.md](doc/architecture.md): the parts, how to link them, which functions to use, what the libraries need from the system, and the supported platforms
-* [doc/wallet.md](doc/wallet.md): what the wallet does, what is in its file, and what it can't do yet
-* [doc/regtest-walkthrough.md](doc/regtest-walkthrough.md): from the first key to the last spend with the command line tools, checked by Bitcoin Core
-* [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
-* [doc/fuzzing.md](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
-* [doc/code-style.md](doc/code-style.md): the code style, and how to format your changes with `contrib/format.sh`
+The website [libbtc.github.io/libbtc](https://libbtc.github.io/libbtc/) has all of these pages, and a description of every function.
+
+Use the library:
+
+* [Getting started](doc/getting-started.md): the first program, the rules for all functions, and a list of the examples
+* [Keys and addresses](doc/keys-and-addresses.md): single keys, HD wallets, and how to check an address
+* [Transactions](doc/transactions.md): create, read and sign them
+* [Taproot](doc/taproot.md): addresses, and how to spend with the key or with a script
+* [Network](doc/network.md): how to download blocks with `libbtc_net` (experimental)
+* [Building](doc/building.md): dependencies, all options, and cross-compiling
+* [Command line tools](doc/tools.md): `bitcointool`, `bitcoin-send-tx` and `bitcoin-spv`
+* [Changes for existing users](doc/migration.md)
+
+Work on the library:
+
+* [Architecture](doc/architecture.md): the parts, how to link them, what they need from the system, and the supported platforms
+* [Testing](doc/testing.md): the tests, and what they can't check
+* [Walkthrough with Bitcoin Core](doc/regtest-walkthrough.md): from the first key to the last spend with the command line tools, checked by Bitcoin Core
+* [Benchmarks](doc/benchmarks.md): speed, memory and size, and how they are measured
+* [Fuzzing](doc/fuzzing.md): how the fuzz targets work, and what they don't cover
+* [Code style](doc/code-style.md): the rules for code and documentation. Run `contrib/format.sh` before you commit
+* [Wallet](doc/wallet.md) and [the format of its file](doc/logdb.md) (experimental)
 * [SECURITY_REVIEW.md](SECURITY_REVIEW.md): the findings of a review, and their status
 
 Use of AI
