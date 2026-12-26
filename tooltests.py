@@ -219,6 +219,27 @@ def test_help():
         lines = [line for line in text.split("\nExample\n")[0].splitlines() if len(line) > 80]
         check(not lines and "\033" not in text, "too long for a terminal, or colors in a pipe: %s" % lines)
 
+# every command in the manual, with the output below it
+def test_manual():
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "doc", "tools.md"), encoding="utf-8") as f:
+        examples = re.findall(r"^    \./(bitcointool .*)\n((?:    >.*\n)*)", f.read(), re.M)
+    for command, output in examples:
+        expected = [line[5:].strip() for line in output.splitlines()]
+        runs = [run(tool_command("bitcointool") + shlex.split(command)[1:], stdout=PIPE, universal_newlines=True) for _ in range(2)]
+        lines, again = [[line.strip() for line in result.stdout.splitlines()] for result in runs]
+        # a new key and a Taproot signature are different each time, so only the names of these lines can be compared
+        random = [i for i, pair in enumerate(zip(lines, again)) if pair[0] != pair[1]]
+        for i in random:
+            lines[i] = lines[i].split(":")[0]
+            if i < len(expected):
+                expected[i] = expected[i].split(":")[0]
+        if runs[0].returncode != 0 or (expected and lines != expected):
+            print("ERROR: doc/tools.md is not up to date. The output of %s is:\n%s" % (command, runs[0].stdout))
+            sys.exit(1)
+    if len([output for _, output in examples if output]) < 10:
+        print("ERROR: the examples in doc/tools.md were not found")
+        sys.exit(1)
+
 # the unsigned transactions of BIP143 have the version 1, createtx uses 2
 def test_create_and_decode():
     txids = ["9f96ade4b41d5433f4eda31e1738ec2b36f6e7d1420d94a6af99801a88f7f7ff", "8ac60eb9575db5b2d987e29f301b5b819ea83a5c6579d282d189cc04b8e151ef"]
@@ -290,6 +311,7 @@ def main():
     check_output("bitcointool", "-c hdderive -m m/0/0 -p xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ", ["p2tr address: " + bip86_address])
     check_output("bitcointool", "-c addrfrompub -k 03cc8a4bc64d897bddc5fbc2f670f7a8ba0b386779106cf1223c6fc5d7cd6fc115", ["p2tr (bc1p / bech32m) address: " + bip86_address])
     test_help()
+    test_manual()
     test_create_and_decode()
     test_sign_segwit()
     test_sign_taproot()
