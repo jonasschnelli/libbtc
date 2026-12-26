@@ -122,7 +122,7 @@ This spends an output of the Taproot address above. It also works for P2PKH, P2W
 * The command signs one input, the first one or the one of `-inputindex`. For the next one, use the signed transaction as the new `-txhex`.
 * Without `-privkey`, it only prints the hash. The hash has the byte order of Bitcoin Core, which is the reverse of the one in the BIPs.
 * A Taproot signature contains random data, so it is different each time.
-* An output with scripts can't be spent this way, because the tool can't know them. Applications can do it, see [architecture.md](architecture.md#taproot).
+* An output with scripts can't be spent this way, because the tool can't know them. Applications can do it, see [taproot.md](taproot.md#scripts).
 * **Other users of the computer may see a private key on the command line**, and the shell stores it in its history. Don't do this with keys that matter.
 
 Add `--testnet` or `--regtest` to any command to use that network.

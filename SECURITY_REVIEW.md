@@ -40,7 +40,7 @@ While fixing, 35 more issues were found (1 high, 13 medium, 21 low), all fixed. 
 * `bitcointool`: wrong numbers, unknown commands and trailing transaction data are errors. `hdderive` keeps the depth of the parent key. `hdprintkey` prints the real P2WPKH address.
 * CMake: `-fstack-protector-strong`, `_FORTIFY_SOURCE=2` (option `WITH_FORTIFY`), RELRO/now link flags on Linux and other Unix systems, implicit function declarations and insecure format strings are errors.
 
-* Network client: `btc_spv_client_discover_peers` returns `bool`, false if there is no usable address. An address without a port gets the default one of the chain. `btc_node_receive` is new and takes the bytes of a peer without a socket. [doc/architecture.md](doc/architecture.md#changes-for-existing-users) has the complete list.
+* Network client: `btc_spv_client_discover_peers` returns `bool`, false if there is no usable address. An address without a port gets the default one of the chain. `btc_node_receive` is new and takes the bytes of a peer without a socket. [doc/migration.md](doc/migration.md) has the complete list.
 * The strings of `btc_get_peers_from_dns` have to be freed with `btc_free`.
 * The headers database has a new interface in `headersdb.h`. `headersdb_file.h` only contains `btc_headers_db_interface_file`. The format of the file is the same, but headers in it are checked while loading.
 * `bitcoin-spv`: every option that needs a value gets one now, `--timeout` was removed, and the exit code is 1 after an error.
@@ -130,7 +130,7 @@ The core got new functions after the review: a transaction builder (`txbuilder.h
 
 * Results of the random number generator, of signing and of key derivation are checked. After an error, there is no key and no transaction, and private keys are erased.
 * The builder refuses invalid keys, addresses of another network, the same input twice, amounts above 21 million bitcoins (also in total), and a fee above 0.1 BTC or 0.1 BTC per 1,000 virtual bytes. It remembers the first error, so a missing output can't become a fee by accident.
-* **It can't check the amounts of the inputs.** They have to come from a trusted source. Only P2TR signatures commit to all of them, see [Signing](doc/architecture.md#signing).
+* **It can't check the amounts of the inputs.** They have to come from a trusted source. Only P2TR signatures commit to all of them, see [Signing](doc/transactions.md#signing).
 * Every buffer comes with its size, and none of the functions uses the static buffers of `utils.c`.
 
 Bitcoin Core accepted 83 transactions of the builder, 60 of them random, and calculated the same fees and dust limits (`test/regtest_builder.py`). The review found two small problems, which are fixed: `bitcointool -c pubfrompriv` left a refused private key on the command line, and transactions were written into a buffer that was larger than necessary.

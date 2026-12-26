@@ -574,7 +574,7 @@ class Walkthrough:
             * **Taproot with scripts, and all hash types:** [test/regtest_taproot.py](../test/regtest_taproot.py) tests them with the C functions of libbtc, `bitcointool` doesn't have them.
             * **P2WSH and multisig:** libbtc can't sign them completely yet.
             * **The wallet of libbtc:** it can only receive. [wallet.md](wallet.md) explains it.
-            * **Applications in C:** [doc/architecture.md](architecture.md) shows how to use the library.
+            * **Applications in C:** [Transactions](transactions.md) shows how to use the library.
             """)
 
 

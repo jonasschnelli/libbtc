@@ -80,7 +80,11 @@ Documentation
 * [doc/building.md](doc/building.md): how to build and install libbtc, all options, and cross-compiling
 * [doc/tools.md](doc/tools.md): `bitcointool` and the other command line tools, with examples
 * [doc/testing.md](doc/testing.md): the tests, and what they can't check
-* [doc/architecture.md](doc/architecture.md): the parts, how to link them, which functions to use, how to create a transaction, what the libraries need from the system, the supported platforms, and what changed for existing users
+* [doc/transactions.md](doc/transactions.md): how to create and sign a transaction
+* [doc/taproot.md](doc/taproot.md): Taproot addresses, and how to spend with the key or with a script
+* [doc/network.md](doc/network.md): how to download blocks with `libbtc_net` (experimental)
+* [doc/migration.md](doc/migration.md): what changed for existing users
+* [doc/architecture.md](doc/architecture.md): the parts, how to link them, which functions to use, what the libraries need from the system, and the supported platforms
 * [doc/wallet.md](doc/wallet.md): what the wallet does, what is in its file, and what it can't do yet
 * [doc/regtest-walkthrough.md](doc/regtest-walkthrough.md): from the first key to the last spend with the command line tools, checked by Bitcoin Core
 * [doc/benchmarks.md](doc/benchmarks.md): speed, memory and size, and how they are measured
