@@ -24,6 +24,15 @@
 
 */
 
+//! @file
+//! @ingroup net_api
+//! A client that downloads the chain from full nodes: the headers of old blocks, and complete blocks as soon as they could
+//! contain something of interest.
+//!
+//! All headers are checked (proof of work, difficulty, time), and so are the transactions of a block (against the merkle
+//! root in its header). The client can't check if a transaction is valid. It relies on the proof of work for this, so
+//! payments need confirmations. It also can't know if all its peers hide newer blocks.
+
 #ifndef __LIBBTC_NETSPV_H__
 #define __LIBBTC_NETSPV_H__
 
@@ -36,79 +45,84 @@
 
 LIBBTC_BEGIN_DECL
 
-/* A client that downloads the chain from full nodes: the headers of old blocks, and complete blocks as soon as
-   they could contain something of interest.
-
-   All headers are checked (proof of work, difficulty, time), and so are the transactions of a block (against
-   the merkle root in its header). The client can't check if a transaction is valid. It relies on the proof of
-   work for this, so payments need confirmations. It also can't know if all its peers hide newer blocks. */
-
+//! What the client downloads.
 enum SPV_CLIENT_STATE {
-    SPV_HEADER_SYNC_FLAG = (1 << 0), /* download headers, this is how it starts */
-    SPV_FULLBLOCK_SYNC_FLAG = (1 << 1), /* download blocks, stays like this */
+    SPV_HEADER_SYNC_FLAG = (1 << 0),    //!< download headers, this is how it starts
+    SPV_FULLBLOCK_SYNC_FLAG = (1 << 1), //!< download blocks, stays like this
 };
 
+//! The SPV client. Set the options and the callbacks before btc_spv_client_runloop().
+//!
+//! All callbacks can be `NULL`. They may disconnect nodes, but not free anything.
 typedef struct btc_spv_client_ {
-    btc_node_group* nodegroup;
-    uint64_t oldest_item_of_interest; /* oldest key birthday (or similar), 5 minutes ago by default */
-    bool headers_only; /* never download blocks, only all headers. See btc_block_scanner for the blocks */
-    bool use_checkpoints; /* if false, the client will create a headers chain starting from genesis */
-    const btc_chainparams* chainparams;
-    int stateflags; /* one of enum SPV_CLIENT_STATE */
-    uint64_t last_statecheck_time;
-    bool called_sync_completed;
+    btc_node_group* nodegroup;          //!< the nodes. Its callbacks belong to the client, except for the log
+    uint64_t oldest_item_of_interest;   //!< option: oldest key birthday (or similar), 5 minutes ago by default
+    bool headers_only;                  //!< option: never download blocks, only all headers. See blockscan.h for the blocks
+    bool use_checkpoints;               //!< option: if false, the chain of headers starts with the genesis block
+    const btc_chainparams* chainparams; //!< the network
+    int stateflags;                     //!< one of enum #SPV_CLIENT_STATE
+    uint64_t last_statecheck_time;      //!< internal: the last time it has looked for something to do
+    bool called_sync_completed;         //!< internal: sync_completed isn't called again
 
-    void* headers_db_ctx; /* flexible headers db context */
-    const btc_headers_db_interface* headers_db; /* headers db interface */
+    void* headers_db_ctx;                       //!< the database of the headers
+    const btc_headers_db_interface* headers_db; //!< the functions for headers_db_ctx
 
-    /* Data is requested from one node at a time, everything that wasn't requested is ignored */
-    btc_node* sync_node; /* NULL if there is nothing to do */
-    uint64_t last_request_time; /* or the last time a part of the answer has arrived */
-    vector* requested_blocks; /* hashes of blocks that haven't arrived yet */
-    bool requested_by_locator; /* these blocks follow a known one, and weren't announced as new */
+    //! Internal: the node that has to answer, `NULL` if there is nothing to do. Data is requested from one node at a time,
+    //! everything that wasn't requested is ignored
+    btc_node* sync_node;
+    uint64_t last_request_time; //!< internal: the time of the request, or when a part of the answer has arrived
+    vector* requested_blocks;   //!< internal: hashes of blocks that haven't arrived yet
+    bool requested_by_locator;  //!< internal: these blocks follow a known one, and weren't announced as new
 
-    /* callbacks, all of them can be NULL. They may disconnect nodes, but not free anything */
-    /* ========= */
-
-    /* callback when a header was connected, with or without its block. It can be part of a fork */
+    //! Called when a header was connected, with or without its block. It can be part of a fork
     void (*header_connected)(struct btc_spv_client_* client);
 
-    /* callback called when no connected node has more blocks than we do
-       will be called only once, new blocks arrive after that */
+    //! Called when no connected node has more blocks than we do. Will be called only once, new blocks arrive after that
     void (*sync_completed)(struct btc_spv_client_* client);
 
-    /* callback when the header message has been processed */
-    /* return false will abort further logic (like continue loading headers, etc.) */
+    //! Called when a message with headers has been processed. Return false to not continue with loading headers or blocks
     bool (*header_message_processed)(struct btc_spv_client_* client, btc_node* node, btc_blockindex* newtip);
 
-    /* callback for each downloaded block, before the ones for its transactions. size is in bytes */
+    //! Called for each downloaded block, before the ones for its transactions. size is in bytes
     void (*block_connected)(struct btc_spv_client_* client, btc_node* node, btc_blockindex* blockindex, uint32_t tx_count, size_t size);
 
-    /* callback, executed on each transaction of a downloaded block. tx is only valid during the call.
-       After a reorganization, this contains blocks that aren't part of the best chain any more */
+    //! Called for each transaction of a downloaded block. tx is only valid during the call.
+    //!
+    //! After a reorganization, this contains blocks that aren't part of the best chain any more
     void (*sync_transaction)(void* ctx, btc_tx* tx, unsigned int pos, btc_blockindex* blockindex);
-    void* sync_transaction_ctx;
+    void* sync_transaction_ctx; //!< the ctx for sync_transaction
 } btc_spv_client;
 
-//! debug prints the log to stdout. The headers aren't stored in a file with headers_memonly
-//! returns NULL if libevent can't be initialized
+//! Create a client, to be freed with btc_spv_client_free().
+//!
+//! @param params the network, `NULL` is the main network
+//! @param debug prints the log to stdout
+//! @param headers_memonly doesn't store the headers in a file
+//! @return `NULL` if libevent can't be initialized
 LIBBTC_API btc_spv_client* btc_spv_client_new(const btc_chainparams* params, bool debug, bool headers_memonly);
+//! End all connections and free the client. `NULL` is allowed. Must not be called from a callback.
 LIBBTC_API void btc_spv_client_free(btc_spv_client* client);
 
-//! load the eventually existing headers db, NULL is the default path
-//! returns false if the file can't be used, headers_db->last_error tells why
+//! Load the headers from a file, which is created if it doesn't exist.
+//!
+//! @param file_path `NULL` is headers.db in the directory of Bitcoin Core
+//! @return false if the file can't be used. last_error of headers_db tells why
 LIBBTC_API bool btc_spv_client_load(btc_spv_client* client, const char* file_path);
 
-//! discover peers or set peers by IP(s), see btc_node_group_add_peers_by_ip_or_seed
-//! returns false if there are none
+//! Set the nodes to use.
+//!
+//! @param ips see btc_node_group_add_peers_by_ip_or_seed(), `NULL` asks the DNS seeds
+//! @return false if there are none
 LIBBTC_API bool btc_spv_client_discover_peers(btc_spv_client* client, const char* ips);
 
-//! start the spv client main run loop
-//! returns when all connections have ended and no other node is left. btc_node_group_shutdown ends it earlier
+//! Connect to the nodes, and download headers and blocks.
+//!
+//! It returns when all connections have ended and no other node is left. btc_node_group_shutdown() ends it earlier.
 LIBBTC_API void btc_spv_client_runloop(btc_spv_client* client);
 
-//! request headers or blocks from a node, if one of them has something new. Is called automatically
-//! returns true if there is something to download, also if this was already in progress
+//! Request headers or blocks from a node, if one of them has something new. Is called automatically.
+//!
+//! @return true if there is something to download, also if this was already in progress
 LIBBTC_API bool btc_net_spv_request_headers(btc_spv_client* client);
 
 LIBBTC_END_DECL

@@ -24,6 +24,10 @@
 
 */
 
+//! @file
+//! @ingroup net_api
+//! The database for block headers of libbtc. It uses a file.
+
 #ifndef __LIBBTC_HEADERSDB_FILE_H__
 #define __LIBBTC_HEADERSDB_FILE_H__
 
@@ -32,11 +36,11 @@
 
 LIBBTC_BEGIN_DECL
 
-/* Keeps the headers in a file, and the last ones of them in memory.
-
-   The file starts with a magic number and a version. After that, there is a record for each header
-   (hash, height, header) in the order they were received, forks included. Only one process may use a file
-   at the same time. A record that isn't complete, for example after a crash, is overwritten. */
+//! Keeps the headers in a file, and the last ones of them in memory.
+//!
+//! The file starts with a magic number and a version. After that, there is a record for each header (hash, height, header)
+//! in the order they were received, forks included. Only one process may use a file at the same time. A record that isn't
+//! complete, for example after a crash, is overwritten.
 LIBBTC_API extern const btc_headers_db_interface btc_headers_db_interface_file;
 
 LIBBTC_END_DECL

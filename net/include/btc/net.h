@@ -24,6 +24,15 @@
 
  */
 
+//! @file
+//! @ingroup net_api
+//! Connections to nodes of the Bitcoin network. For complete tasks, see netspv.h, netblock.h and blockscan.h.
+//!
+//! Everything happens in the thread that runs btc_node_group_event_loop(), there are no locks.
+//!
+//! Callbacks may disconnect nodes, and may stop the loop. But they must not free a node or the group, because the caller
+//! still works with them.
+
 #ifndef __LIBBTC_NET_H__
 #define __LIBBTC_NET_H__
 
@@ -43,168 +52,191 @@ LIBBTC_BEGIN_DECL
 #define LIBBTC_PRINTF_FORMAT(format_pos, args_pos) /* empty */
 #endif
 
+//! The size of the buffer for received data while a node is idle, in bytes
 #define BTC_P2P_MESSAGE_CHUNK_SIZE 4096U
 
+//! What happens with a node. A node can have several of these flags.
 enum NODE_STATE {
-    NODE_CONNECTING = (1 << 0),
-    NODE_CONNECTED = (1 << 1),
-    NODE_ERRORED = (1 << 2),
-    NODE_TIMEOUT = (1 << 3),
-    NODE_HEADERSYNC = (1 << 4),
-    NODE_BLOCKSYNC = (1 << 5),
-    NODE_MISBEHAVED = (1 << 6),
-    NODE_DISCONNECTED = (1 << 7),
-    NODE_DISCONNECTED_FROM_REMOTE_PEER = (1 << 8),
+    NODE_CONNECTING = (1 << 0),                    //!< there is no answer yet
+    NODE_CONNECTED = (1 << 1),                     //!< connected, but maybe still without the handshake
+    NODE_ERRORED = (1 << 2),                       //!< it had a problem, and isn't used again
+    NODE_TIMEOUT = (1 << 3),                       //!< the reason: it didn't answer in time
+    NODE_HEADERSYNC = (1 << 4),                    //!< the SPV client has asked it for headers
+    NODE_BLOCKSYNC = (1 << 5),                     //!< the SPV client has asked it for blocks
+    NODE_MISBEHAVED = (1 << 6),                    //!< it has violated the protocol, and isn't used again
+    NODE_DISCONNECTED = (1 << 7),                  //!< the connection has ended
+    NODE_DISCONNECTED_FROM_REMOTE_PEER = (1 << 8), //!< the reason: the peer has ended the connection
 };
 
-/* A group of nodes that share one event loop. Everything happens in the thread that
-   runs the loop, there are no locks.
-
-   Callbacks may disconnect nodes, and may stop the loop. But they must not free a node
-   or the group, because the caller still works with them. */
 struct btc_node_;
+//! A group of nodes that share one event loop.
+//!
+//! All callbacks can be `NULL`, except for the log.
 typedef struct btc_node_group_ {
-    void* ctx; /* for the application, useful together with the callbacks */
-    struct event_base* event_base;
-    vector* nodes; /* the nodes of the group, which owns them */
-    char clientstr[1024];
-    /* More connections are started, because many nodes can't be reached. The surplus is closed, without a callback, as
-       soon as this number of nodes has completed the handshake. These nodes can be used again later */
+    void* ctx;                     //!< for the application, useful together with the callbacks
+    struct event_base* event_base; //!< the loop of libevent
+    vector* nodes;                 //!< the nodes of the group (btc_node*), which owns them
+    char clientstr[1024];          //!< the name that the peers get, `libbtc` and the version by default
+    //! The number of connections, 3 by default.
+    //!
+    //! More are started, because many nodes can't be reached. The surplus is closed, without a callback, as soon as this
+    //! number of nodes has completed the handshake. These nodes can be used again later.
     int desired_amount_connected_nodes;
-    const btc_chainparams* chainparams;
+    const btc_chainparams* chainparams; //!< the network
 
-    /* callbacks, all of them can be NULL except for the log */
-
-    /* log function, does nothing by default. The text contains data of the peers, but no control characters */
+    //! The log function, does nothing by default. The text contains data of the peers, but no control characters
     int (*log_write_cb)(const char* format, ...) LIBBTC_PRINTF_FORMAT(1, 2);
-    /* called for every message with a valid header and checksum, also before the handshake. buf is the payload.
-       Return false to skip the internal logic (version, verack and ping) */
+    //! Called for every message with a valid header and checksum, also before the handshake. buf is the payload.
+    //! Return false to skip the internal logic (version, verack and ping)
     bool (*parse_cmd_cb)(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
-    /* called after the internal logic, if the node is still connected. buf is the payload.
-       Before the end of the handshake, only "version" and "verack" get here */
+    //! Called after the internal logic, if the node is still connected. buf is the payload.
+    //! Before the end of the handshake, only "version" and "verack" get here
     void (*postcmd_cb)(struct btc_node_* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
-    /* called if a node was connected, or if its connection ends for another reason than btc_node_disconnect */
+    //! Called if a node was connected, or if its connection ends for another reason than btc_node_disconnect()
     void (*node_connection_state_changed_cb)(struct btc_node_* node);
-    /* called after the connection to a node has ended, return false to not connect to another one */
+    //! Called after the connection to a node has ended. Return false to not connect to another one
     bool (*should_connect_to_more_nodes_cb)(struct btc_node_* node);
-    /* called once per node, from now on it accepts all messages */
+    //! Called once per node, from now on it accepts all messages
     void (*handshake_done_cb)(struct btc_node_* node);
-    /* called every few seconds for each node, return false to skip the internal logic (timeouts and pings) */
+    //! Called every few seconds for each node. Return false to skip the internal logic (timeouts and pings)
     bool (*periodic_timer_cb)(struct btc_node_* node, uint64_t* time);
 } btc_node_group;
 
-/* a peer, and the connection to it */
+//! A peer, and the connection to it.
 typedef struct btc_node_ {
-    struct sockaddr_storage addr; /* IPv4 or IPv6 */
-    struct bufferevent* event_bev;
-    struct event* timer_event;
-    btc_node_group* nodegroup;
-    int nodeid;
-    uint64_t lastping;
-    uint64_t time_started_con;
-    uint64_t time_read_paused; /* since when we don't read, because the peer doesn't read our answers. 0: we do */
+    struct sockaddr_storage addr;  //!< IPv4 or IPv6
+    struct bufferevent* event_bev; //!< the connection in libevent, `NULL` if there is none
+    struct event* timer_event;     //!< the timer in libevent, `NULL` without a connection
+    btc_node_group* nodegroup;     //!< the group it belongs to
+    int nodeid;                    //!< its number in the group, starts with 1
+    uint64_t lastping;             //!< the time of our last ping
+    uint64_t time_started_con;     //!< when we have started to connect
+    uint64_t time_read_paused;     //!< since when we don't read, because the peer doesn't read our answers. 0: we do
 
-    cstring* recvBuffer; /* the start of a message that isn't complete yet */
-    bool receiving; /* btc_node_receive is working with recvBuffer */
-    uint64_t services; /* flags of the peer, see enum service_bits */
-    uint32_t state; /* flags of enum NODE_STATE */
-    bool version_received;
-    bool version_handshake; /* the handshake is complete */
+    cstring* recvBuffer;    //!< the start of a message that isn't complete yet
+    bool receiving;         //!< btc_node_receive() is working with recvBuffer
+    uint64_t services;      //!< flags of the peer, see enum #service_bits
+    uint32_t state;         //!< flags of enum #NODE_STATE
+    bool version_received;  //!< the peer has sent its version
+    bool version_handshake; //!< the handshake is complete
 
-    /* what the peer claims to have */
-    unsigned int bestknownheight;
-    uint256 announced_block; /* the last new block it has announced to the SPV client, or zero */
+    unsigned int bestknownheight; //!< the height of the last block that the peer claims to have
+    uint256 announced_block;      //!< the last new block it has announced to the SPV client, or zero
 
-    uint32_t hints; /* can be used for user defined state */
+    uint32_t hints; //!< for the application
 } btc_node;
 
-/* log function that prints to stdout */
+//! A log function that prints to stdout, for log_write_cb of a group.
 LIBBTC_API int net_write_log_printf(const char* format, ...) LIBBTC_PRINTF_FORMAT(1, 2);
 
 /* =================================== */
 /* NODES */
 /* =================================== */
 
-/* create new node object */
+//! Create a node without an address. After btc_node_group_add_node(), it belongs to the group.
 LIBBTC_API btc_node* btc_node_new(void);
+//! Disconnect and free a node that doesn't belong to a group. `NULL` is allowed.
 LIBBTC_API void btc_node_free(btc_node* node);
 
-//! set the address of a node, "1.2.3.4:8333" or "[2001:db8::1]:8333"
-//! returns false if it can't be parsed, host names aren't resolved. Without a port, it is 0
+//! Set the address of a node, `1.2.3.4:8333` or `[2001:db8::1]:8333`.
+//!
+//! @return false if it can't be parsed, host names aren't resolved. Without a port, it is 0
 LIBBTC_API bool btc_node_set_ipport(btc_node* node, const char* ipport);
 
-/* room for "[IPv6 address]:port" and a NUL */
+//! Room for `[IPv6 address]:port` and a NUL
 #define BTC_IPPORT_MAX_SIZE 64
 
-//! write the address of a node in the format of btc_node_set_ipport, size is the size of ipport_out
-//! returns false (and an empty string) if the node has no address, and also if it doesn't fit
+//! Write the address of a node in the format of btc_node_set_ipport().
+//!
+//! @param size the size of ipport_out, BTC_IPPORT_MAX_SIZE is always enough
+//! @return false (and an empty string) if the node has no address, and also if it doesn't fit
 LIBBTC_API bool btc_node_get_ipport(const btc_node* node, char* ipport_out, size_t size);
 
-//! disconnect a node, it isn't used again. Doesn't call a callback and doesn't connect to another node
+//! Disconnect a node, it isn't used again. Doesn't call a callback and doesn't connect to another node.
 LIBBTC_API void btc_node_disconnect(btc_node* node);
 
-//! disconnect a node that has violated the protocol, and connect to another one if necessary
-//! always returns false
+//! Disconnect a node that has violated the protocol, and connect to another one if necessary.
+//!
+//! @return always false
 LIBBTC_API bool btc_node_misbehave(btc_node* node);
 
-//! process bytes that were received from the peer, in pieces of any size
+//! Process bytes that were received from the peer, in pieces of any size.
+//!
 //! Calls the callbacks of the group for every complete message. Only a message that isn't complete yet is stored.
-//! returns false if the node isn't connected (any more), for example because the data was invalid
+//!
+//! @return false if the node isn't connected (any more), for example because the data was invalid
 LIBBTC_API bool btc_node_receive(btc_node* node, const void* data, size_t len);
 
 /* =================================== */
 /* NODE GROUPS */
 /* =================================== */
 
-/* create a new node group */
+//! Create a group without nodes, to be freed with btc_node_group_free().
+//!
+//! @param chainparams `NULL` is the main network
+//! @return `NULL` if libevent can't be initialized
 LIBBTC_API btc_node_group* btc_node_group_new(const btc_chainparams* chainparams);
+//! Disconnect and free all nodes, and free the group. `NULL` is allowed. Must not be called from a callback.
 LIBBTC_API void btc_node_group_free(btc_node_group* group);
 
-/* disconnect all peers */
+//! Disconnect all nodes. This also ends the event loop.
 LIBBTC_API void btc_node_group_shutdown(btc_node_group* group);
 
-/* add a node to a node group */
+//! Add a node to a group, which owns it from now on.
 LIBBTC_API void btc_node_group_add_node(btc_node_group* group, btc_node* node);
 
-/* start node groups event loop */
+//! Run the event loop. Returns when no connection is left.
+//!
+//! Call btc_node_group_connect_next_nodes() before.
 LIBBTC_API void btc_node_group_event_loop(btc_node_group* group);
 
-//! connect to more nodes, if there are less than desired_amount_connected_nodes. Nodes of different networks (the
-//! first 16 bits of an IPv4 address, 32 bits for IPv6) are used first
-//! returns false if that isn't possible, because all known nodes have been used
+//! Connect to more nodes, if there are less than desired_amount_connected_nodes.
+//!
+//! Nodes of different networks (the first 16 bits of an IPv4 address, 32 bits for IPv6) are used first.
+//!
+//! @return false if that isn't possible, because all known nodes have been used
 LIBBTC_API bool btc_node_group_connect_next_nodes(btc_node_group* group);
 
-/* get the amount of connected nodes */
+//! Get the number of nodes with a state, for example NODE_CONNECTED.
 LIBBTC_API int btc_node_group_amount_of_connected_nodes(btc_node_group* group, enum NODE_STATE state);
 
-/* sends version command to node */
+//! Send our version, the first message of the handshake. btc_node_connection_state_changed() already does it.
 LIBBTC_API void btc_node_send_version(btc_node* node);
 
-//! send a message of btc_p2p_message_new to a node, data still belongs to the caller
-//! returns false if data is NULL or the node isn't connected
+//! Send a message of btc_p2p_message_new() to a node. data still belongs to the caller.
+//!
+//! @return false if data is `NULL` or the node isn't connected
 LIBBTC_API bool btc_node_send(btc_node* node, const cstring* data);
 
-//! handle one message, buf must be exactly its payload. btc_node_receive calls it with checked messages
-//! returns false if the node isn't connected any more
+//! Handle one message. btc_node_receive() calls it with checked messages.
+//!
+//! @param buf exactly its payload
+//! @return false if the node isn't connected any more
 LIBBTC_API bool btc_node_parse_message(btc_node* node, btc_p2p_msg_hdr* hdr, struct const_buffer* buf);
 
-//! has to be called after node->state was changed: calls the callback, sends our version to a connected
-//! node, and replaces one with NODE_ERRORED or NODE_MISBEHAVED
+//! Has to be called after state of a node was changed.
+//!
+//! It calls the callback, sends our version to a connected node, and replaces one with NODE_ERRORED or NODE_MISBEHAVED.
 LIBBTC_API void btc_node_connection_state_changed(btc_node* node);
 
 /* =================================== */
 /* DNS */
 /* =================================== */
 
-//! add nodes to a group, either from a list of addresses, or from the DNS seeds of the chain if ips is NULL
-//! ips is separated by commas or spaces: "1.2.3.4:8333, [2001:db8::1]:8333". Without a port, it is the default one
-//! of the chain. Invalid and repeated addresses are skipped. The DNS seeds are asked with blocking calls, which can take a few seconds.
-//! returns false if no node was added
+//! Add nodes to a group, either from a list of addresses, or from the DNS seeds of the network.
+//!
+//! The DNS seeds are asked with blocking calls, which can take a few seconds.
+//!
+//! @param ips addresses with commas or spaces in between: `1.2.3.4:8333, [2001:db8::1]:8333`. Without a port, it is the
+//!   default one of the network. Invalid and repeated addresses are skipped. `NULL` asks the DNS seeds
+//! @return false if no node was added
 LIBBTC_API bool btc_node_group_add_peers_by_ip_or_seed(btc_node_group* group, const char* ips);
 
-//! get addresses from a DNS seed. They are added to ips_out as strings "ip:port", use vector_new(…, btc_free)
-//! family is AF_INET, AF_INET6 or AF_UNSPEC (what this computer can use)
-//! returns the number of added addresses, 0 after an error
+//! Get addresses from a DNS seed.
+//!
+//! @param ips_out gets strings like `1.2.3.4:8333`. Create it with `vector_new(8, btc_free)`
+//! @param family `AF_INET`, `AF_INET6` or `AF_UNSPEC` (what this computer can use)
+//! @return the number of added addresses, 0 after an error
 LIBBTC_API int btc_get_peers_from_dns(const char* seed, vector* ips_out, int port, int family);
 
 LIBBTC_END_DECL
