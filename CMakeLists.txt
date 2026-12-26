@@ -31,6 +31,7 @@ OPTION(WITH_NET "build libbtc_net, the P2P and SPV client (experimental, needs l
 OPTION(WITH_WALLET "build libbtc_wallet (experimental, not for real funds)" OFF)
 OPTION(WITH_SQLITE "libbtc_wallet can also use SQLite files (needs SQLite)" OFF)
 OPTION(WITH_APPS "build bitcoin-wallet (experimental, needs WITH_NET and WITH_WALLET)" OFF)
+OPTION(WITH_EXAMPLES "build the programs in examples/" OFF)
 OPTION(WITH_BENCH "build bench_btc, which measures speed and memory" OFF)
 OPTION(WITH_FUZZ "build the fuzz targets, see doc/fuzzing.md" OFF)
 SET(LIB_FUZZING_ENGINE "" CACHE STRING "library or flag of a fuzzing engine, empty: libFuzzer of clang if available")
@@ -92,6 +93,7 @@ MESSAGE(STATUS "  WITH_WALLET        = ${WITH_WALLET}")
 MESSAGE(STATUS "  WITH_SQLITE        = ${WITH_SQLITE}")
 MESSAGE(STATUS "  WITH_APPS          = ${WITH_APPS}")
 MESSAGE(STATUS "  WITH_TOOLS         = ${WITH_TOOLS}")
+MESSAGE(STATUS "  WITH_EXAMPLES      = ${WITH_EXAMPLES}")
 MESSAGE(STATUS "  WITH_BENCH         = ${WITH_BENCH}")
 MESSAGE(STATUS "  WITH_FUZZ          = ${WITH_FUZZ}")
 MESSAGE(STATUS "  BUILD_TESTING      = ${BUILD_TESTING}")
@@ -477,6 +479,20 @@ IF(WITH_TOOLS)
         tools/bitcointool.c
         tools/bitcointool_help.c
     )
+ENDIF()
+
+# ---- examples ----
+
+IF(WITH_EXAMPLES)
+    FOREACH(EXAMPLE create_tx custom_system decode_tx encrypt first_program hd_wallet keys_addresses sign_inputs sign_verify
+            taproot_scripts)
+        ADD_EXECUTABLE(example_${EXAMPLE} examples/${EXAMPLE}.c)
+        TARGET_LINK_LIBRARIES(example_${EXAMPLE} PRIVATE btc)
+    ENDFOREACH()
+    IF(USE_TESTS)
+        # fails if an example is missing in the list above
+        LIBBTC_ADD_TOOL_TESTS(examples examples/test_examples.py)
+    ENDIF()
 ENDIF()
 
 # ---- benchmarks ----

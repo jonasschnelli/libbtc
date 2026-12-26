@@ -1,0 +1,4 @@
+txid 83198e82b66e9e8e77c0d8d027164e75fb9b1b3394fce378d7db39d490e5eb28, 153 virtual bytes
+input  0: output 0 of 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+output 0: 60000 satoshis, TX_WITNESS_V0_PUBKEYHASH, bc1qcr8te4kr609gcawutmrza0j4xv80jy8z306fyu
+output 1: 39235 satoshis, TX_WITNESS_V1_TAPROOT, bc1pmfr3p9j00pfxjh0zmgp99y8zftmd3s5pmedqhyptwy6lm87hf5sspknck9

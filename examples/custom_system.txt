@@ -1,0 +1,3 @@
+without random numbers: refused
+with random numbers: works
+blocks of memory: 2, not freed: 0

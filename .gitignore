@@ -35,6 +35,7 @@ bench_wally
 size_sign
 regtest_builder_helper
 regtest_helper
+/example_*
 /fuzz_*
 /crash-*
 /leak-*
