@@ -19,57 +19,84 @@ libbtc can create Taproot addresses and spend from them, with the key or with a 
 | `taproot.h` | `btc_tapbranch_hash`: the hash of two branches, for trees with a part of which only the hash is known |
 | `hash.h` | `btc_tagged_hash`: the hash function of BIP340, for other tags |
 
-The first address of a wallet:
-
-```c
-btc_hdnode root, node;
-char address[BTC_ADDRESS_MAX_SIZE];
-
-btc_ecc_start();
-if (btc_hdnode_deserialize(xprv, &btc_chainparams_main, &root) &&
-    btc_hdnode_derive(&root, "m/86h/0h/0h/0/0", &node) == BTC_OK &&
-    btc_hdnode_get_p2tr_address(&node, &btc_chainparams_main, address, sizeof(address)))
-    puts(address);
-btc_ecc_stop();
-```
+The address of a key without scripts is as easy as the other types, see [Keys and addresses](keys-and-addresses.md): `btc_address_from_pubkey` with `BTC_ADDRESS_P2TR`. In a wallet, it has the path `m/86h/0h/0h/0/0`.
 
 There are two different keys, and they are easy to mix up. The *internal key* belongs to the owner. The *output key* is in the address, and is the internal key after tweaking. `btc_pubkey_getaddr_p2tr` takes the internal key and tweaks it, `btc_p2tr_addr_from_output_key` takes the output key and doesn't change it. `btc_tx_sign_taproot_key` takes the private key of the internal key.
 
+Spending with the key works like for the other types, see [Signing](transactions.md#signing).
+
 ## Scripts
 
-An output can have up to 2^128 scripts in a tree, and only the one that is used becomes public. The tree is a list of the scripts from left to right with their depths. This is a tree with two scripts, and the output for it:
+An output can have up to 2^128 scripts in a tree, and only the one that is used becomes public. The tree is a list of the scripts from left to right with their depths. This is a tree with two scripts:
 
+<!-- snippet: examples/taproot_scripts.c tree -->
 ```c
-btc_tapleaf leaves[] = {
-    {1, BTC_TAPSCRIPT_LEAF_VERSION, script_a},
-    {1, BTC_TAPSCRIPT_LEAF_VERSION, script_b},
+const btc_tapleaf leaves[] = {
+    {1, BTC_TAPSCRIPT_LEAF_VERSION, owner_script},
+    {1, BTC_TAPSCRIPT_LEAF_VERSION, heir_script},
 };
-uint256 merkle_root;
-uint8_t output_key[32];
-if (!btc_taproot_merkle_root(leaves, 2, merkle_root) ||
-    !btc_taproot_tweak_pubkey(internal_key, merkle_root, output_key, NULL) ||
-    !btc_p2tr_addr_from_output_key(output_key, &btc_chainparams_main, address))
-    return false;
 ```
 
-If nobody should be able to spend with the key, use `btc_taproot_unspendable_key` as the internal key.
+And the address of the output:
 
-To spend the output with `script_a`, which is `<x-only public key> OP_CHECKSIG` here:
-
+<!-- snippet: examples/taproot_scripts.c address -->
 ```c
-uint256 leaf_hash;
-cstring* signature = cstr_new_sz(65);
-cstring* control_block = cstr_new_sz(65);
-vector* stack = vector_new(1, NULL);
-vector_add(stack, signature);
-bool ok = btc_tapleaf_hash(BTC_TAPSCRIPT_LEAF_VERSION, script_a, leaf_hash) &&
-          btc_tx_sign_tapscript(tx, spent_outputs, NULL, 0, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR,
-                                SIGHASH_DEFAULT, signature) == BTC_SIGN_OK &&
-          btc_taproot_control_block(leaves, 2, 0, internal_key, control_block) &&
-          btc_tx_set_tapscript_witness(tx, spent_outputs, 0, stack, script_a, control_block);
-vector_free(stack, true);
-cstr_free(control_block, true);
-cstr_free(signature, true);
+/* The address of an output with these scripts. Nobody can spend it with a key alone, because the internal key is
+   btc_taproot_unspendable_key */
+static bool get_address(const btc_tapleaf* leaves, size_t count, uint8_t* output_key, char* address)
+{
+    uint256 merkle_root;
+    return btc_taproot_merkle_root(leaves, count, merkle_root) &&
+           btc_taproot_tweak_pubkey(btc_taproot_unspendable_key, merkle_root, output_key, NULL) &&
+           btc_p2tr_addr_from_output_key(output_key, &btc_chainparams_main, address);
+}
+```
+
+Here, nobody can spend with the key, because the internal key is `btc_taproot_unspendable_key`. With an own key instead of it, `btc_tx_sign_taproot_key` can spend the output too.
+
+The scripts of the example are `<x-only public key> OP_CHECKSIG`, the second one with a lock time. `btc_script_append_pushdata` and `btc_script_append_op` build them:
+
+<!-- snippet: examples/taproot_scripts.c scripts -->
+```c
+/* <key> OP_CHECKSIG. With a lock, <block 1000000> OP_CHECKLOCKTIMEVERIFY OP_DROP comes first */
+static bool make_script(cstring* script, const btc_key* key, bool lock)
+{
+    static const unsigned char height[] = {0x40, 0x42, 0x0f}; /* 1000000, little endian */
+    uint8_t xonly[32];
+    if (!btc_ecc_get_xonly_pubkey(key->privkey, xonly, NULL))
+        return false;
+    if (lock) {
+        btc_script_append_pushdata(script, height, sizeof(height));
+        btc_script_append_op(script, OP_CHECKLOCKTIMEVERIFY);
+        btc_script_append_op(script, OP_DROP);
+    }
+    btc_script_append_pushdata(script, xonly, sizeof(xonly));
+    btc_script_append_op(script, OP_CHECKSIG);
+    return true;
+}
+```
+
+To spend the output with one of the scripts:
+
+<!-- snippet: examples/taproot_scripts.c spend -->
+```c
+/* Sign the first input with the key of a script, and add the script and the proof that it belongs to the output */
+static bool spend(btc_tx* tx, const vector* spent_outputs, const btc_tapleaf* leaves, size_t count, size_t leaf, const btc_key* key)
+{
+    uint256 leaf_hash;
+    cstring* signature = cstr_new_sz(65);
+    cstring* control_block = cstr_new_sz(65);
+    vector* stack = vector_new(1, NULL);
+    vector_add(stack, signature);
+    bool ok = btc_tapleaf_hash(leaves[leaf].leaf_version, leaves[leaf].script, leaf_hash) &&
+              btc_tx_sign_tapscript(tx, spent_outputs, NULL, 0, key, leaf_hash, BTC_TAPSCRIPT_NO_CODESEPARATOR, SIGHASH_DEFAULT, signature) == BTC_SIGN_OK &&
+              btc_taproot_control_block(leaves, count, leaf, btc_taproot_unspendable_key, control_block) &&
+              btc_tx_set_tapscript_witness(tx, spent_outputs, 0, stack, leaves[leaf].script, control_block);
+    vector_free(stack, true);
+    cstr_free(control_block, true);
+    cstr_free(signature, true);
+    return ok;
+}
 ```
 
 * The key in a script isn't tweaked. `btc_tx_sign_tapscript` doesn't check if the script contains it.

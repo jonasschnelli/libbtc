@@ -129,22 +129,7 @@ cmake --build build-wasm -j
 ctest --test-dir build-wasm --output-on-failure
 ```
 
-The random numbers come from `getentropy`, which the runtime has to provide: the function `random_get` of WASI. If it is missing, `btc_ecc_start` returns `false`. The application can use a source of its own **before** it calls `btc_ecc_start`:
-
-```c
-static void random_init(void) {}
-
-static bool random_bytes(uint8_t* buf, uint32_t len, const uint8_t update_seed)
-{
-    (void)update_seed;
-    return my_random_function(buf, len); /* true only if all bytes are random */
-}
-
-const btc_rnd_mapper mapper = {random_init, random_bytes};
-btc_rnd_set_mapper(mapper);
-if (!btc_ecc_start())
-    return false;
-```
+The random numbers come from `getentropy`, which the runtime has to provide: the function `random_get` of WASI. If it is missing, `btc_ecc_start` returns `false`. The application can also use [a source of its own](getting-started.md#memory-and-random-numbers-of-your-own).
 
 ## Using the libraries
 
